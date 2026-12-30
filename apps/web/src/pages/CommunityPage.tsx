@@ -46,6 +46,7 @@ import {
   type ChatRoomSummary,
 } from '../lib/community-store';
 import { supabase } from '../lib/supabase';
+import { useModalA11y } from '../lib/useModalA11y';
 
 function renderMessageWithMentions(body: string) {
   const parts = body.split(/(@[A-Za-z0-9_.-]{2,32})/g);
@@ -104,6 +105,8 @@ export function CommunityPage() {
   const [reportingMsg, setReportingMsg] = useState<ChatMessagePublic | null>(null);
   const [reportReason, setReportReason] = useState<ReportReasonCode>('inappropriate');
   const [reportNotes, setReportNotes] = useState('');
+  const reportModalRef = useRef<HTMLDivElement | null>(null);
+  useModalA11y(Boolean(reportingMsg), reportModalRef, () => setReportingMsg(null));
 
   const msgTimestampsRef = useRef<number[]>([]);
   const anonTimestampsRef = useRef<number[]>([]);
@@ -859,6 +862,7 @@ export function CommunityPage() {
       {/* Report Modal */}
       {reportingMsg && (
         <div
+          ref={reportModalRef}
           role="dialog"
           aria-modal="true"
           aria-label="Report message"

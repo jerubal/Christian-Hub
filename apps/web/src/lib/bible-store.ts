@@ -219,3 +219,157 @@ export async function toggleHighlightTag(
   }
   return true;
 }
+
+/**
+ * Bidirectional sync for Bible highlights, bookmarks, tags, and highlight_tags (FR-BIB-03).
+ * 1) Drains any locally created/updated records with pending_sync=true.
+ * 2) Pulls remote records without overwriting pending local edits.
+ */
+export async function syncBibleStudyData(userId: string): Promise<{
+  pushed: number;
+  pulled: number;
+  error: string | null;
+}> {
+  if (!supabase || !userId || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    return { pushed: 0, pulled: 0, error: null };
+  }
+
+  let pushed = 0;
+  let pulled = 0;
+  try {
+    const pendingHighlights = await localDb.bible_highlights.filter((h) => h.pending_sync).toArray();
+    for (const h of pendingHighlights) {
+      const { error } = await supabase.from('bible_highlights').upsert({
+        id: h.id,
+        owner_id: userId,
+        osis_range: h.osis_range,
+        translation_code: h.translation_code,
+        color: h.color,
+      });
+      if (!error) {
+        await localDb.bible_highlights.put({ ...h, pending_sync: false });
+        pushed += 1;
+      }
+    }
+
+    const pendingBookmarks = await localDb.bible_bookmarks.filter((b) => b.pending_sync).toArray();
+    for (const b of pendingBookmarks) {
+      const { error } = await supabase.from('bible_bookmarks').upsert({
+        id: b.id,
+        owner_id: userId,
+        osis_id: b.osis_id,
+        translation_code: b.translation_code,
+        label: b.label,
+      });
+      if (!error) {
+        await localDb.bible_bookmarks.put({ ...b, pending_sync: false });
+        pushed += 1;
+      }
+    }
+
+    const [hlRes, bmRes, tagRes, linkRes] = await Promise.all([
+      supabase.from('bible_highlights').select('id, osis_range, translation_code, color, created_at, updated_at').eq('owner_id', userId),
+      supabase.from('bible_bookmarks').select('id, osis_id, translation_code, label, created_at').eq('owner_id', userId),
+      supabase.from('bible_tags').select('id, name, created_at').eq('owner_id', userId),
+      supabase.from('highlight_tags').select('highlight_id, tag_id').eq('owner_id', userId),
+    ]);
+
+    if (!hlRes.error && hlRes.data) {
+      for (const row of hlRes.data) {
+        const local = await localDb.bible_highlights.get(String(row.id));
+        if (local?.pending_sync) continue;
+        await localDb.bible_highlights.put({
+          id: String(row.id),
+          osis_range: String(row.osis_range),
+          translation_code: String(row.translation_code),
+          color: row.color as HighlightColor,
+          created_at: String(row.created_at),
+          updated_at: String(row.updated_at ?? row.created_at),
+          pending_sync: false,
+        });
+        pulled += 1;
+      }
+    }
+
+    if (!bmRes.error && bmRes.data) {
+      for (const row of bmRes.data) {
+        const local = await localDb.bible_bookmarks.get(String(row.id));
+        if (local?.pending_sync) continue;
+        await localDb.bible_bookmarks.put({
+          id: String(row.id),
+          osis_id: String(row.osis_id),
+          translation_code: String(row.translation_code),
+          label: String(row.label),
+          created_at: String(row.created_at),
+          pending_sync: false,
+        });
+        pulled += 1;
+      }
+    }
+
+    if (!tagRes.error && tagRes.data) {
+      await localDb.bible_tags.bulkPut(
+        tagRes.data.map((r) => ({
+          id: String(r.id),
+          name: String(r.name),
+          created_at: String(r.created_at),
+        }))
+      );
+    }
+
+    if (!linkRes.error && linkRes.data) {
+      await localDb.highlight_tags.bulkPut(
+        linkRes.data.map((r) => ({
+          key: `${String(r.highlight_id)}:${String(r.tag_id)}`,
+          highlight_id: String(r.highlight_id),
+          tag_id: String(r.tag_id),
+        }))
+      );
+    }
+
+    return { pushed, pulled, error: null };
+  } catch (err) {
+    return { pushed, pulled, error: err instanceof Error ? err.message : 'Bible sync failed.' };
+  }
+}
+
+export interface OnlineBibleSearchHit {
+  osis_id: string;
+  book: string;
+  chapter: number;
+  verse: number;
+  text: string;
+}
+
+/**
+ * Online PostgreSQL full-text search fallback via bible_verses.search_tsv (FR-BIB-04).
+ */
+export async function searchBibleOnlineFts(input: {
+  translation: string;
+  query: string;
+  book?: string;
+  limit?: number;
+}): Promise<{ hits: OnlineBibleSearchHit[]; error: string | null }> {
+  if (!supabase) return { hits: [], error: 'Supabase is not configured — using offline bundle search.' };
+  const clean = input.query.trim();
+  if (clean.length < 2) return { hits: [], error: null };
+  let q = supabase
+    .from('bible_verses')
+    .select('osis_id, book, chapter, verse, text')
+    .eq('translation_code', input.translation.toUpperCase())
+    .textSearch('search_tsv', clean, { type: 'websearch' })
+    .limit(input.limit ?? 50);
+  if (input.book) q = q.eq('book', input.book);
+  const { data, error } = await q;
+  if (error) return { hits: [], error: error.message };
+  return {
+    hits: (data ?? []).map((r) => ({
+      osis_id: String(r.osis_id),
+      book: String(r.book),
+      chapter: Number(r.chapter),
+      verse: Number(r.verse),
+      text: String(r.text),
+    })),
+    error: null,
+  };
+}

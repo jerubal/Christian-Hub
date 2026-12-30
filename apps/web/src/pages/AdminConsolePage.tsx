@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ShieldAlert, ShieldCheck, Trash2, UploadCloud } from 'lucide-react';
 import {
+  formatPrice,
   validateMediaUploadMeta,
   type LicenseType,
 } from '@christian-hub/shared';
@@ -12,7 +13,16 @@ import {
 } from '../lib/community-store';
 import { supabase } from '../lib/supabase';
 
-type AdminTab = 'reports' | 'youtube' | 'catalog' | 'audit';
+type AdminTab = 'reports' | 'orders' | 'youtube' | 'catalog' | 'audit';
+
+interface AdminOrderRow {
+  id: string;
+  total_cents: number;
+  currency: string;
+  status: string;
+  created_at: string;
+  book_title: string;
+}
 
 interface ChannelRow {
   id: string;
@@ -83,8 +93,10 @@ export function AdminConsolePage() {
   const [attribution, setAttribution] = useState('');
   const [uploadErrors, setUploadErrors] = useState<string[]>([]);
 
-  // Audit log state (FR-ADM-05)
+  // Audit log & Orders state (FR-ADM-05, FR-LIB-05)
   const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
+  const [adminOrders, setAdminOrders] = useState<AdminOrderRow[]>([]);
+  const [refundReason, setRefundReason] = useState('Customer requested refund');
 
   const loadReports = useCallback(async () => {
     if (supabase) {
@@ -132,13 +144,41 @@ export function AdminConsolePage() {
     if (!err && data) setAuditLogs(data as AuditRow[]);
   }, [isAdmin]);
 
+  const loadOrders = useCallback(async () => {
+    if (!supabase || !isAdmin) return;
+    const { data, error: err } = await supabase
+      .from('orders')
+      .select('id, total_cents, currency, status, created_at, entitlements(books(title))')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (!err && data) {
+      setAdminOrders(
+        data.map((row) => {
+          const ents = (row.entitlements ?? []) as Array<{
+            books?: { title?: string } | Array<{ title?: string }> | null;
+          }>;
+          const bObj = Array.isArray(ents[0]?.books) ? ents[0]?.books[0] : ents[0]?.books;
+          return {
+            id: String(row.id),
+            total_cents: Number(row.total_cents),
+            currency: String(row.currency),
+            status: String(row.status),
+            created_at: String(row.created_at),
+            book_title: bObj?.title ? String(bObj.title) : 'Bookstore Order',
+          };
+        })
+      );
+    }
+  }, [isAdmin]);
+
   useEffect(() => {
     void loadReports();
     if (isAdmin) {
       void loadChannels();
+      void loadOrders();
       void loadAudit();
     }
-  }, [isAdmin, loadReports, loadChannels, loadAudit]);
+  }, [isAdmin, loadReports, loadChannels, loadOrders, loadAudit]);
 
   const resolveReport = async (reportId: string, status: 'resolved' | 'dismissed') => {
     setError(null);
@@ -211,6 +251,34 @@ export function AdminConsolePage() {
     });
     if (err) setError(err.message);
     else setNotice(`Opaque ${type} issued without revealing author identity.`);
+  };
+
+  const handleDeleteFlaggedMessage = async (messageId: string) => {
+    setError(null);
+    setNotice(null);
+    if (!supabase || !/^[0-9a-f-]{36}$/i.test(messageId)) {
+      setNotice('Preview mode: would invoke delete_chat_message RPC.');
+      return;
+    }
+    const { error: err } = await supabase.rpc('delete_chat_message', { p_message_id: messageId });
+    if (err) setError(err.message);
+    else setNotice('Flagged message deleted cleanly via RPC.');
+  };
+
+  const handleRefundOrder = async (orderId: string) => {
+    setError(null);
+    setNotice(null);
+    if (!supabase || !isAdmin) return;
+    const { error: err } = await supabase.rpc('revoke_paid_order', {
+      p_order_id: orderId,
+      p_reason: refundReason.trim() || 'Admin refund',
+    });
+    if (err) setError(err.message);
+    else {
+      setNotice('Order refunded and entitlement revoked (audit logged).');
+      void loadOrders();
+      void loadAudit();
+    }
   };
 
   const handleBreakGlassReveal = async (messageId: string) => {
@@ -297,6 +365,7 @@ export function AdminConsolePage() {
         {(
           [
             ['reports', 'Report Queue', true],
+            ['orders', 'Orders & Refunds', isAdmin],
             ['youtube', 'YouTube Whitelist', isAdmin],
             ['catalog', 'Catalog & Rights', isAdmin],
             ['audit', 'Audit Logs', isAdmin],
@@ -418,6 +487,13 @@ export function AdminConsolePage() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => void handleDeleteFlaggedMessage(rep.message_id)}
+                      className="rounded border border-danger/40 px-2.5 py-1 font-medium text-danger"
+                    >
+                      Delete Message
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => void issueOpaqueSanction(rep.message_id, 'mute')}
                       className="rounded border border-warning/50 px-2.5 py-1 font-medium text-warning"
                     >
@@ -455,6 +531,53 @@ export function AdminConsolePage() {
                     )}
                   </div>
                 </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ORDERS & REFUNDS (FR-LIB-05) */}
+      {tab === 'orders' && isAdmin && (
+        <section className="space-y-3 rounded-xl border border-border bg-surface p-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">Bookstore Orders &amp; Refund Revocation</h3>
+            <input
+              type="text"
+              value={refundReason}
+              onChange={(e) => setRefundReason(e.target.value)}
+              placeholder="Refund / revocation reason"
+              className="w-64 rounded border border-border bg-canvas px-2.5 py-1 text-xs"
+            />
+          </div>
+          {adminOrders.length === 0 ? (
+            <p className="text-secondary">
+              No bookstore orders loaded. Connect Supabase as an Admin to manage refunds and revocations.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {adminOrders.map((ord) => (
+                <div
+                  key={ord.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-canvas px-3 py-2"
+                >
+                  <div>
+                    <p className="font-semibold text-primary">{ord.book_title}</p>
+                    <p className="text-secondary">
+                      <code>{ord.id.slice(0, 8)}</code> · {formatPrice(ord.total_cents, ord.currency)} ·{' '}
+                      {ord.created_at.slice(0, 10)} · status: <strong>{ord.status}</strong>
+                    </p>
+                  </div>
+                  {ord.status === 'paid' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRefundOrder(ord.id)}
+                      className="rounded border border-danger/50 px-2.5 py-1 font-semibold text-danger hover:bg-danger/10"
+                    >
+                      Refund &amp; Revoke
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           )}

@@ -27,13 +27,17 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
+  cacheEncryptedPaidPdfOffline,
   cacheFreePdfOffline,
+  cleanupRevokedPaidPdfCache,
   createCheckoutOrder,
+  getCachedPaidPdfBlob,
   getCachedPdfBlob,
   getReadingProgress,
   loadActiveEntitlements,
   loadBookCatalog,
   loadMyOrders,
+  removeCachedPaidPdf,
   removeCachedPdf,
   requestSignedPaidPdfUrl,
   saveReadingProgress,
@@ -83,6 +87,9 @@ export function LibraryPage() {
     setIsSampleData(catRes.isSampleData);
     setEntitlements(entRes);
     setOrders(ordRes);
+    if (authUser?.id && navigator.onLine && !catRes.isSampleData) {
+      await cleanupRevokedPaidPdfCache(entRes);
+    }
     setLoading(false);
   }, [authUser?.id]);
 
@@ -98,16 +105,25 @@ export function LibraryPage() {
   const hasFullAccess = activeBook ? canAccessFullBook(activeBook.is_free, entitlements, activeBook.id) : false;
 
   useEffect(() => {
-    if (!activeBook?.is_free) {
+    if (!activeBook) {
       setCachedPdfUrl(null);
       setPdfSavedOffline(false);
       return;
     }
     let objUrl: string | null = null;
     let active = true;
-    void getCachedPdfBlob(activeBook.id).then((blob) => {
+    const loader = activeBook.is_free
+      ? getCachedPdfBlob(activeBook.id)
+      : hasFullAccess
+        ? getCachedPaidPdfBlob(activeBook.id)
+        : Promise.resolve(null);
+
+    void loader.then((blob) => {
       if (!active || !blob) {
-        if (active) setPdfSavedOffline(false);
+        if (active) {
+          setCachedPdfUrl(null);
+          setPdfSavedOffline(false);
+        }
         return;
       }
       objUrl = URL.createObjectURL(blob);
@@ -118,7 +134,7 @@ export function LibraryPage() {
       active = false;
       if (objUrl) URL.revokeObjectURL(objUrl);
     };
-  }, [activeBook?.id, activeBook?.is_free]);
+  }, [activeBook?.id, activeBook?.is_free, hasFullAccess]);
 
   useEffect(() => {
     if (!activeBook) return;
@@ -384,7 +400,7 @@ export function LibraryPage() {
 
     const activePdfUrl = activeBook.is_free
       ? (cachedPdfUrl ?? activeBook.pdf_url)
-      : (signedSession?.url ?? null);
+      : (cachedPdfUrl ?? signedSession?.url ?? null);
     const iframeThemeClass =
       theme === 'dark'
         ? 'invert hue-rotate-180'
@@ -433,6 +449,37 @@ export function LibraryPage() {
               >
                 <Download className="h-3.5 w-3.5" />
                 {pdfSavedOffline ? 'Saved Offline' : 'Save Offline'}
+              </button>
+            )}
+            {!activeBook.is_free && hasFullAccess && (signedSession?.url || pdfSavedOffline) && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (pdfSavedOffline) {
+                    await removeCachedPaidPdf(activeBook.id);
+                    setCachedPdfUrl(null);
+                    setPdfSavedOffline(false);
+                  } else if (signedSession?.url) {
+                    const res = await cacheEncryptedPaidPdfOffline(activeBook.id, signedSession.url);
+                    if (res.ok) {
+                      const blob = await getCachedPaidPdfBlob(activeBook.id);
+                      if (blob) {
+                        setCachedPdfUrl(URL.createObjectURL(blob));
+                        setPdfSavedOffline(true);
+                      }
+                    } else {
+                      setCheckoutError(res.error ?? 'Encrypted offline caching failed.');
+                    }
+                  }
+                }}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
+                  pdfSavedOffline
+                    ? 'border-answered/50 text-answered'
+                    : 'border-border bg-surface'
+                }`}
+              >
+                <Lock className="h-3.5 w-3.5" />
+                {pdfSavedOffline ? 'Encrypted Offline' : 'Save Offline (Encrypted)'}
               </button>
             )}
             {!activeBook.is_free && (

@@ -1,25 +1,29 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { NotebookPen } from 'lucide-react';
+import { BookOpen, Flame, NotebookPen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
+  CURATED_READING_PLANS,
   formatOsisDisplay,
   formatTimestamp,
   parseOsisRange,
   pickDailyVerseOsis,
+  type BookSummary,
   type NoteEntity,
   type YouTubeVideoSummary,
 } from '@christian-hub/shared';
 import { useAuth } from '../context/AuthContext';
 import { getSavedTrackPosition, useMediaFocus } from '../context/MediaFocusContext';
 import { loadBibleBundle } from '../lib/bible-store';
+import { getMostRecentReadingProgress, loadBookCatalog } from '../lib/library-store';
 import { SAMPLE_AUDIO_TRACKS, loadAudioCatalog, loadYouTubeCatalog } from '../lib/media-store';
 import { createNoteLocal, loadLocalNotesSnapshot } from '../lib/notebook-store';
+import { loadAllPlanProgress, type LocalPlanProgress } from '../lib/plans-store';
 
 export function HomePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { preferences } = useAuth();
+  const { authUser, preferences } = useAuth();
   const { playHostedTrack, currentTrack, positionSec } = useMediaFocus();
 
   const [quickPrayerOpen, setQuickPrayerOpen] = useState(false);
@@ -30,6 +34,13 @@ export function HomePage() {
   );
   const [featuredVideo, setFeaturedVideo] = useState<YouTubeVideoSummary | null>(null);
   const [continueTrack, setContinueTrack] = useState(SAMPLE_AUDIO_TRACKS[0]!);
+  const [continueBook, setContinueBook] = useState<{ book: BookSummary; page: number } | null>(null);
+  const [activePlan, setActivePlan] = useState<{
+    id: string;
+    title: string;
+    durationDays: number;
+    progress: LocalPlanProgress;
+  } | null>(null);
   const [recentNotes, setRecentNotes] = useState<NoteEntity[]>([]);
   const [activePrayerCount, setActivePrayerCount] = useState(0);
 
@@ -55,6 +66,30 @@ export function HomePage() {
       if (active && res.tracks[0]) setContinueTrack(res.tracks[0]);
     });
 
+    void loadBookCatalog().then((res) => {
+      if (!active) return;
+      const recent = getMostRecentReadingProgress();
+      const matched = recent ? res.books.find((b) => b.id === recent.book_id) : null;
+      if (matched && recent) {
+        setContinueBook({ book: matched, page: recent.last_read_page });
+      } else if (res.books[0]) {
+        setContinueBook({ book: res.books[0], page: 1 });
+      }
+    });
+
+    void loadAllPlanProgress(authUser?.id).then((map) => {
+      if (!active) return;
+      const enrolledPlan = CURATED_READING_PLANS.find((p) => Boolean(map[p.id]));
+      if (enrolledPlan && map[enrolledPlan.id]) {
+        setActivePlan({
+          id: enrolledPlan.id,
+          title: enrolledPlan.title,
+          durationDays: enrolledPlan.duration_days,
+          progress: map[enrolledPlan.id]!,
+        });
+      }
+    });
+
     void loadLocalNotesSnapshot().then((snap) => {
       if (!active) return;
       setRecentNotes(snap.notes.slice(0, 2));
@@ -66,7 +101,7 @@ export function HomePage() {
     return () => {
       active = false;
     };
-  }, [dailyOsis, translation]);
+  }, [dailyOsis, translation, authUser?.id]);
 
   const activeContinueTrack = currentTrack ?? continueTrack;
   const savedPos = currentTrack ? positionSec : getSavedTrackPosition(activeContinueTrack.id);
@@ -174,6 +209,67 @@ export function HomePage() {
               Browse All Media
             </Link>
           </div>
+        </section>
+
+        {/* Continue Reading (PDF) */}
+        <section className="rounded-xl border border-border bg-surface p-5 space-y-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+            <BookOpen className="h-4 w-4 text-accent" /> Continue Reading (PDF)
+          </h3>
+          {continueBook ? (
+            <>
+              <p className="text-sm text-secondary">
+                {continueBook.book.title} · Page {continueBook.page} of {continueBook.book.page_count}
+              </p>
+              <Link
+                to={`/library/${encodeURIComponent(continueBook.book.id)}?page=${continueBook.page}`}
+                className="inline-block rounded-lg border border-accent/40 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/10"
+              >
+                {continueBook.page > 1 ? 'Resume Book' : 'Open Book'}
+              </Link>
+            </>
+          ) : (
+            <p className="text-xs text-secondary">Explore Free Classics &amp; Bookstore PDFs.</p>
+          )}
+        </section>
+
+        {/* Active Reading Plan */}
+        <section className="rounded-xl border border-border bg-surface p-5 space-y-2">
+          <h3 className="flex items-center justify-between text-sm font-semibold">
+            <span>Reading Plan Progress</span>
+            {activePlan && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-semibold text-warning">
+                <Flame className="h-3 w-3" /> {activePlan.progress.current_streak}d streak
+              </span>
+            )}
+          </h3>
+          {activePlan ? (
+            <>
+              <p className="text-sm text-secondary">
+                {activePlan.title} · {activePlan.progress.completed_days.length}/{activePlan.durationDays} days
+              </p>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas">
+                <div
+                  className="h-full bg-answered transition-all"
+                  style={{
+                    width: `${Math.min(100, Math.round((activePlan.progress.completed_days.length / Math.max(1, activePlan.durationDays)) * 100))}%`,
+                  }}
+                />
+              </div>
+              <Link to="/bible" className="inline-block pt-1 text-xs font-semibold text-accent underline">
+                Open Plans in Bible Reader
+              </Link>
+            </>
+          ) : (
+            <>
+              <p className="text-xs text-secondary">
+                Start a structured Reading Plan with daily IANA-timezone streaks.
+              </p>
+              <Link to="/bible" className="inline-block text-xs font-semibold text-accent underline">
+                Browse Reading Plans
+              </Link>
+            </>
+          )}
         </section>
 
         {/* Recent Notes & Active Prayers */}

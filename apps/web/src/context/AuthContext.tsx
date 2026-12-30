@@ -34,6 +34,7 @@ interface AuthContextValue {
   signInWithGoogle: () => Promise<AuthResult>;
   requestPasswordReset: (email: string) => Promise<AuthResult>;
   updatePassword: (newPassword: string) => Promise<AuthResult>;
+  reauthenticateWithPassword: (password: string) => Promise<AuthResult>;
   signOut: (scope?: 'local' | 'others' | 'global') => Promise<AuthResult>;
   updateProfile: (displayName: string) => Promise<AuthResult>;
   savePreferences: (prefs: {
@@ -176,6 +177,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error ? error.message : null };
   }, []);
 
+  const reauthenticateWithPassword = useCallback(
+    async (password: string): Promise<AuthResult> => {
+      if (!supabase || !session?.user?.email) {
+        return { error: 'No email/password session active.' };
+      }
+      if (!password) return { error: 'Enter your current password to confirm.' };
+      const { error } = await supabase.auth.signInWithPassword({
+        email: session.user.email,
+        password,
+      });
+      return { error: error ? 'Current password verification failed.' : null };
+    },
+    [session]
+  );
+
   const signOut = useCallback(async (scope: 'local' | 'others' | 'global' = 'local'): Promise<AuthResult> => {
     if (!supabase) return { error: null };
     const { error } = await supabase.auth.signOut({ scope });
@@ -307,6 +323,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signInWithGoogle,
         requestPasswordReset,
         updatePassword,
+        reauthenticateWithPassword,
         signOut,
         updateProfile,
         savePreferences,

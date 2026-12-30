@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowDown,
@@ -20,6 +21,7 @@ import {
   formatTimestamp,
 } from '@christian-hub/shared';
 import { useMediaFocus } from '../context/MediaFocusContext';
+import { useModalA11y } from '../lib/useModalA11y';
 
 export function FullAudioPlayerDrawer() {
   const navigate = useNavigate();
@@ -32,6 +34,7 @@ export function FullAudioPlayerDrawer() {
     sleepRemainingSec,
     queue,
     currentIndex,
+    expanded,
     setExpanded,
     toggleHostedPlayback,
     previousTrack,
@@ -45,11 +48,15 @@ export function FullAudioPlayerDrawer() {
     removeFromQueue,
   } = useMediaFocus();
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalA11y(expanded && Boolean(currentTrack), dialogRef, () => setExpanded(false));
+
   if (!currentTrack) return null;
   const isPlaying = focusState === 'hosted_playing';
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Full audio player"
@@ -83,10 +90,18 @@ export function FullAudioPlayerDrawer() {
           </button>
         </div>
 
-        {/* Artwork placeholder & meta */}
+        {/* Artwork & meta */}
         <div className="flex flex-col items-center gap-4 text-center">
-          <div className="flex h-44 w-44 items-center justify-center rounded-2xl border border-border bg-accent/10 text-accent shadow-sm">
-            <Headphones className="h-16 w-16" />
+          <div className="flex h-44 w-44 items-center justify-center overflow-hidden rounded-2xl border border-border bg-accent/10 text-accent shadow-sm">
+            {currentTrack.artwork_url ? (
+              <img
+                src={currentTrack.artwork_url}
+                alt={`${currentTrack.title} cover art`}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <Headphones className="h-16 w-16" />
+            )}
           </div>
           <div className="space-y-1">
             <h2 className="text-xl font-bold">{currentTrack.title}</h2>

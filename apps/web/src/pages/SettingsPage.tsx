@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   DELETION_CONFIRMATION_PHRASE,
   DEVOTIONAL_TOPICS,
+  exportBundleToMarkdown,
   isValidDeletionConfirmation,
   isValidDisplayName,
   isValidIanaTimezone,
@@ -28,9 +29,14 @@ export function SettingsPage() {
     savePreferences,
     signOut,
     exportMyData,
+    reauthenticateWithPassword,
     requestAccountDeletion,
   } = useAuth();
   const navigate = useNavigate();
+
+  const isEmailPasswordUser =
+    authUser?.app_metadata?.provider === 'email' ||
+    (Array.isArray(authUser?.identities) && authUser.identities.some((id) => id.provider === 'email'));
 
   const [displayName, setDisplayName] = useState(profile?.display_name ?? '');
   const [translation, setTranslation] = useState(preferences?.default_translation ?? 'WEB');
@@ -41,6 +47,7 @@ export function SettingsPage() {
   const [prefError, setPrefError] = useState<string | null>(null);
 
   const [deletePhrase, setDeletePhrase] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
   const [deleteAck, setDeleteAck] = useState(false);
   const [accountMsg, setAccountMsg] = useState<string | null>(null);
   const [accountErr, setAccountErr] = useState<string | null>(null);
@@ -84,7 +91,7 @@ export function SettingsPage() {
     else setPrefStatus('Preferences saved.');
   };
 
-  const handleExport = async () => {
+  const handleExport = async (format: 'json' | 'md') => {
     setAccountErr(null);
     setAccountMsg(null);
     const res = await exportMyData();
@@ -92,14 +99,17 @@ export function SettingsPage() {
       setAccountErr(res.error ?? 'Export failed.');
       return;
     }
-    const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+    const content = format === 'md' ? exportBundleToMarkdown(res.data) : JSON.stringify(res.data, null, 2);
+    const mime = format === 'md' ? 'text/markdown;charset=utf-8' : 'application/json';
+    const ext = format === 'md' ? 'md' : 'json';
+    const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `christian-hub-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `christian-hub-export-${new Date().toISOString().slice(0, 10)}.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
-    setAccountMsg('Personal data export downloaded.');
+    setAccountMsg(`Personal data export downloaded (${ext.toUpperCase()}).`);
   };
 
   const handleDelete = async (e: FormEvent) => {
@@ -108,6 +118,13 @@ export function SettingsPage() {
     if (!deleteAck || !isValidDeletionConfirmation(deletePhrase)) {
       setAccountErr(`Check the confirmation box and type ${DELETION_CONFIRMATION_PHRASE}.`);
       return;
+    }
+    if (isEmailPasswordUser) {
+      const reauth = await reauthenticateWithPassword(deletePassword);
+      if (reauth.error) {
+        setAccountErr(reauth.error);
+        return;
+      }
     }
     const res = await requestAccountDeletion();
     if (res.error) {
@@ -267,10 +284,17 @@ export function SettingsPage() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={handleExport}
+            onClick={() => void handleExport('json')}
             className="rounded-lg border border-border bg-canvas px-3 py-2 text-sm font-medium"
           >
             Export My Data (JSON)
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExport('md')}
+            className="rounded-lg border border-border bg-canvas px-3 py-2 text-sm font-medium"
+          >
+            Export My Data (Markdown)
           </button>
           {isAuthenticated && (
             <>
@@ -323,6 +347,16 @@ export function SettingsPage() {
             />
             <span>I understand my private notes and highlights cannot be recovered.</span>
           </label>
+          {isEmailPasswordUser && (
+            <input
+              type="password"
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              placeholder="Re-enter current password to confirm"
+              autoComplete="current-password"
+              className="w-full max-w-xs rounded-lg border border-danger/40 bg-surface px-3 py-2 text-sm text-primary"
+            />
+          )}
           <input
             type="text"
             value={deletePhrase}

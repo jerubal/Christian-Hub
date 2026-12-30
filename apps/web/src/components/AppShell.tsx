@@ -19,6 +19,10 @@ import { FullAudioPlayerDrawer } from './FullAudioPlayerDrawer';
 import { MiniPlayer } from './MiniPlayer';
 import { useAuth } from '../context/AuthContext';
 import { useMediaFocus } from '../context/MediaFocusContext';
+import {
+  NOTIFICATIONS_CHANGED_EVENT,
+  getUnreadNotificationCount,
+} from '../lib/notifications-store';
 
 const PRIMARY_TABS = [
   { to: '/', labelKey: 'nav.home', icon: Home },
@@ -30,10 +34,20 @@ const PRIMARY_TABS = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const { isAuthenticated, isEmailVerified, profile, role } = useAuth();
+  const { authUser, isAuthenticated, isEmailVerified, profile, role } = useAuth();
   const { notice, clearNotice, expanded } = useMediaFocus();
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
+  const [unreadCount, setUnreadCount] = useState(0);
   const canModerate = hasMinRole(role, 'moderator');
+
+  useEffect(() => {
+    const refreshUnread = () => {
+      void getUnreadNotificationCount(authUser?.id).then(setUnreadCount);
+    };
+    refreshUnread();
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, refreshUnread);
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, refreshUnread);
+  }, [authUser?.id]);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -94,13 +108,23 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavLink
             to="/notifications"
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+              `flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm font-medium ${
                 isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
               }`
             }
           >
-            <Bell className="h-4 w-4" />
-            Notifications
+            <span className="flex items-center gap-3">
+              <Bell className="h-4 w-4" />
+              Notifications
+            </span>
+            {unreadCount > 0 && (
+              <span
+                aria-label={`${unreadCount} unread`}
+                className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-white"
+              >
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </NavLink>
           <NavLink
             to="/settings"
@@ -156,10 +180,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
             <NavLink
               to="/notifications"
-              aria-label="Notifications"
-              className="flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-canvas"
+              aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+              className="relative flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-canvas"
             >
               <Bell className="h-5 w-5" />
+              {unreadCount > 0 && (
+                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-accent px-1 text-[9px] font-bold text-white">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
             </NavLink>
             <NavLink
               to="/notebook"

@@ -471,6 +471,12 @@ export function MediaFocusProvider({ children }: { children: ReactNode }) {
       title: currentTrack.title,
       artist: currentTrack.speaker_or_artist,
       album: 'Christian Society Hub',
+      artwork: currentTrack.artwork_url
+        ? [
+            { src: currentTrack.artwork_url, sizes: '192x192' },
+            { src: currentTrack.artwork_url, sizes: '512x512' },
+          ]
+        : undefined,
     });
     const safeHandle = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
       try {

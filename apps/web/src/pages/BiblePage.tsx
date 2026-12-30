@@ -39,8 +39,11 @@ import {
   listTags,
   loadBibleBundle,
   saveHighlight,
+  searchBibleOnlineFts,
+  syncBibleStudyData,
   toggleBookmark,
   toggleHighlightTag,
+  type OnlineBibleSearchHit,
 } from '../lib/bible-store';
 import type { LocalBibleTag, LocalBookmark, LocalHighlight } from '../lib/db';
 import {
@@ -102,6 +105,7 @@ export function BiblePage() {
   const [graceFreeze, setGraceFreeze] = useState(true);
 
   const [selectedVerse, setSelectedVerse] = useState<number | null>(null);
+  const [rangeEndVerse, setRangeEndVerse] = useState<number | null>(null);
   const [highlights, setHighlights] = useState<LocalHighlight[]>([]);
   const [bookmarks, setBookmarks] = useState<LocalBookmark[]>([]);
   const [tags, setTags] = useState<LocalBibleTag[]>([]);
@@ -113,6 +117,10 @@ export function BiblePage() {
   const [query, setQuery] = useState('');
   const [searchTestament, setSearchTestament] = useState<'ALL' | 'OT' | 'NT'>('ALL');
   const [searchBook, setSearchBook] = useState('');
+  const [useOnlineFts, setUseOnlineFts] = useState(false);
+  const [onlineHits, setOnlineHits] = useState<OnlineBibleSearchHit[]>([]);
+  const [onlineSearchErr, setOnlineSearchErr] = useState<string | null>(null);
+  const [onlineSearching, setOnlineSearching] = useState(false);
 
   // Saved filter state
   const [savedColorFilter, setSavedColorFilter] = useState<HighlightColor | 'all'>('all');
@@ -139,6 +147,48 @@ export function BiblePage() {
   useEffect(() => {
     void reloadStudyData();
   }, [reloadStudyData]);
+
+  // Drain pending Bible highlights/bookmarks & pull remote state when signed in / online (FR-BIB-03)
+  useEffect(() => {
+    if (!authUser?.id) return;
+    const runSync = () => {
+      void syncBibleStudyData(authUser.id).then((res) => {
+        if (res.pushed > 0 || res.pulled > 0) void reloadStudyData();
+      });
+    };
+    runSync();
+    window.addEventListener('online', runSync);
+    return () => window.removeEventListener('online', runSync);
+  }, [authUser?.id, reloadStudyData]);
+
+  // Online Postgres FTS fallback search (FR-BIB-04)
+  useEffect(() => {
+    if (!useOnlineFts || tab !== 'search' || query.trim().length < 2) {
+      setOnlineHits([]);
+      setOnlineSearchErr(null);
+      return;
+    }
+    let active = true;
+    setOnlineSearching(true);
+    setOnlineSearchErr(null);
+    const timer = window.setTimeout(() => {
+      void searchBibleOnlineFts({
+        translation,
+        query,
+        book: searchBook || undefined,
+        limit: 50,
+      }).then((res) => {
+        if (!active) return;
+        setOnlineHits(res.hits);
+        setOnlineSearchErr(res.error);
+        setOnlineSearching(false);
+      });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [useOnlineFts, tab, query, translation, searchBook]);
 
   useEffect(() => {
     void loadAllPlanProgress(authUser?.id).then(setPlanProgressMap);
@@ -224,6 +274,14 @@ export function BiblePage() {
     const map = new Map<string, LocalHighlight>();
     for (const hl of highlights) {
       map.set(hl.osis_range, hl);
+      const parsed = parseOsisRange(hl.osis_range);
+      if (parsed && parsed.end && parsed.start.book === parsed.end.book && parsed.start.chapter === parsed.end.chapter) {
+        const lo = Math.min(parsed.start.verse, parsed.end.verse);
+        const hi = Math.max(parsed.start.verse, parsed.end.verse);
+        for (let v = lo; v <= hi; v += 1) {
+          map.set(`${parsed.start.book}.${parsed.start.chapter}.${v}`, hl);
+        }
+      }
     }
     return map;
   }, [highlights]);
@@ -292,8 +350,19 @@ export function BiblePage() {
     if (targetChapter) jumpTo(nextBook, targetChapter);
   };
 
-  const activeOsis = selectedVerse ? `${book}.${chapter}.${selectedVerse}` : null;
-  const activeText = selectedVerse ? verses[selectedVerse - 1] ?? '' : '';
+  const activeOsis = selectedVerse
+    ? rangeEndVerse && rangeEndVerse > selectedVerse
+      ? `${book}.${chapter}.${selectedVerse}-${rangeEndVerse}`
+      : `${book}.${chapter}.${selectedVerse}`
+    : null;
+  const activeText = selectedVerse
+    ? rangeEndVerse && rangeEndVerse > selectedVerse
+      ? verses
+          .slice(selectedVerse - 1, rangeEndVerse)
+          .filter(Boolean)
+          .join(' ')
+      : verses[selectedVerse - 1] ?? ''
+    : '';
   const activeHighlight = activeOsis ? highlightByOsis.get(activeOsis) : undefined;
   const activeTagIds = activeHighlight ? highlightTagMap.get(activeHighlight.id) ?? [] : [];
 
@@ -551,7 +620,10 @@ export function BiblePage() {
                     key={osis}
                     id={`verse-${verseNum}`}
                     type="button"
-                    onClick={() => setSelectedVerse((cur) => (cur === verseNum ? null : verseNum))}
+                    onClick={() => {
+                      setSelectedVerse((cur) => (cur === verseNum ? null : verseNum));
+                      setRangeEndVerse(null);
+                    }}
                     className={`block w-full rounded-md border border-transparent px-2 py-1 text-left transition-colors ${
                       hl ? COLOR_SWATCH[hl.color] : 'hover:bg-canvas'
                     } ${isSelected ? 'ring-2 ring-accent' : ''}`}
@@ -602,16 +674,45 @@ export function BiblePage() {
               aria-label={`Actions for ${formatOsisDisplay(activeOsis)}`}
               className="space-y-3 rounded-xl border border-accent/40 bg-surface p-4 shadow-sm"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-semibold">{formatOsisDisplay(activeOsis)}</p>
-                <button
-                  type="button"
-                  aria-label="Close verse actions"
-                  onClick={() => setSelectedVerse(null)}
-                  className="rounded-full p-1 hover:bg-canvas"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-2">
+                  {selectedVerse !== null && (
+                    <label className="flex items-center gap-1 text-[11px] text-secondary">
+                      Extend to v.
+                      <select
+                        aria-label="Extend highlight range to verse"
+                        value={rangeEndVerse ?? selectedVerse}
+                        onChange={(e) => {
+                          const endV = Number(e.target.value);
+                          setRangeEndVerse(endV > selectedVerse ? endV : null);
+                        }}
+                        className="rounded border border-border bg-canvas px-1.5 py-0.5 text-xs text-primary"
+                      >
+                        {verses.map((vText, i) => {
+                          const vn = i + 1;
+                          if (!vText || vn < selectedVerse || vn > selectedVerse + 15) return null;
+                          return (
+                            <option key={vn} value={vn}>
+                              {vn}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Close verse actions"
+                    onClick={() => {
+                      setSelectedVerse(null);
+                      setRangeEndVerse(null);
+                    }}
+                    className="rounded-full p-1 hover:bg-canvas"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -775,45 +876,80 @@ export function BiblePage() {
                   </option>
                 ))}
               </select>
-              {searchResults.latencyMs !== null && query.trim().length >= 2 && (
+              <label className="flex items-center gap-1.5 self-center text-xs text-secondary">
+                <input
+                  type="checkbox"
+                  checked={useOnlineFts}
+                  onChange={(e) => setUseOnlineFts(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-accent"
+                />
+                Online Postgres FTS fallback
+              </label>
+              {!useOnlineFts && searchResults.latencyMs !== null && query.trim().length >= 2 && (
                 <span className="self-center text-xs text-secondary">
                   {searchResults.total} match{searchResults.total === 1 ? '' : 'es'} in {searchResults.latencyMs}ms
                 </span>
               )}
+              {useOnlineFts && query.trim().length >= 2 && (
+                <span className="self-center text-xs text-secondary">
+                  {onlineSearching ? 'Searching Postgres…' : `${onlineHits.length} server matches`}
+                </span>
+              )}
             </div>
+            {useOnlineFts && onlineSearchErr && (
+              <p className="text-xs text-warning">{onlineSearchErr}</p>
+            )}
           </div>
 
-          {query.trim().length >= 2 && searchResults.hits.length === 0 && (
+          {!useOnlineFts && query.trim().length >= 2 && searchResults.hits.length === 0 && (
             <p className="rounded-xl border border-border bg-surface p-5 text-sm text-secondary">
               No verses matched &ldquo;{query}&rdquo; in {translation}.
             </p>
           )}
 
-          <div className="space-y-2">
-            {searchResults.hits.map((hit) => (
-              <button
-                key={hit.osis_id}
-                type="button"
-                onClick={() => jumpTo(hit.book, hit.chapter, hit.verse)}
-                className="block w-full rounded-xl border border-border bg-surface p-4 text-left hover:border-accent"
-              >
-                <p className="text-xs font-semibold text-accent">
-                  {hit.book_name} {hit.chapter}:{hit.verse} ({translation})
-                </p>
-                <p className="mt-1 font-serif text-sm leading-relaxed">
-                  {splitHighlightSegments(hit.text, searchResults.terms).map((seg, i) =>
-                    seg.match ? (
-                      <mark key={i} className="rounded bg-yellow-300/60 px-0.5 text-primary">
-                        {seg.text}
-                      </mark>
-                    ) : (
-                      <span key={i}>{seg.text}</span>
-                    )
-                  )}
-                </p>
-              </button>
-            ))}
-          </div>
+          {useOnlineFts ? (
+            <div className="space-y-2">
+              {onlineHits.map((hit) => (
+                <button
+                  key={hit.osis_id}
+                  type="button"
+                  onClick={() => jumpTo(hit.book, hit.chapter, hit.verse)}
+                  className="block w-full rounded-xl border border-border bg-surface p-4 text-left hover:border-accent"
+                >
+                  <p className="text-xs font-semibold text-accent">
+                    {OSIS_BOOKS[hit.book] ?? hit.book} {hit.chapter}:{hit.verse} ({translation})
+                  </p>
+                  <p className="mt-1 font-serif text-sm leading-relaxed">{hit.text}</p>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {searchResults.hits.map((hit) => (
+                <button
+                  key={hit.osis_id}
+                  type="button"
+                  onClick={() => jumpTo(hit.book, hit.chapter, hit.verse)}
+                  className="block w-full rounded-xl border border-border bg-surface p-4 text-left hover:border-accent"
+                >
+                  <p className="text-xs font-semibold text-accent">
+                    {hit.book_name} {hit.chapter}:{hit.verse} ({translation})
+                  </p>
+                  <p className="mt-1 font-serif text-sm leading-relaxed">
+                    {splitHighlightSegments(hit.text, searchResults.terms).map((seg, i) =>
+                      seg.match ? (
+                        <mark key={i} className="rounded bg-yellow-300/60 px-0.5 text-primary">
+                          {seg.text}
+                        </mark>
+                      ) : (
+                        <span key={i}>{seg.text}</span>
+                      )
+                    )}
+                  </p>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

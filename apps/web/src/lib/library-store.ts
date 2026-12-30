@@ -4,7 +4,109 @@ import type {
   PaymentProviderName,
 } from '@christian-hub/shared';
 import { localDb } from './db';
+import { decryptBinaryBlob, encryptBinaryBlob } from './privacy-crypto';
 import { supabase } from './supabase';
+
+// ----------------------------------------------------------------------------
+// Per-device non-extractable AES-GCM key for encrypted offline paid PDFs
+// Stored via IndexedDB structured clone (never exported as raw bytes/localStorage)
+// ----------------------------------------------------------------------------
+const DEVICE_KEY_DB = 'chub-device-keys';
+const DEVICE_KEY_STORE = 'keys';
+const PAID_PDF_KEY_ID = 'paid-pdf-wrap-key';
+const ENC_PREFIX = 'enc:';
+
+function openDeviceKeyDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DEVICE_KEY_DB, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(DEVICE_KEY_STORE)) {
+        req.result.createObjectStore(DEVICE_KEY_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function getOrCreateDevicePdfKey(): Promise<CryptoKey> {
+  const db = await openDeviceKeyDb();
+  const existing = await new Promise<CryptoKey | undefined>((resolve, reject) => {
+    const tx = db.transaction(DEVICE_KEY_STORE, 'readonly');
+    const req = tx.objectStore(DEVICE_KEY_STORE).get(PAID_PDF_KEY_ID);
+    req.onsuccess = () => resolve(req.result as CryptoKey | undefined);
+    req.onerror = () => reject(req.error);
+  });
+  if (existing) return existing;
+
+  const created = await crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    false, // non-extractable
+    ['encrypt', 'decrypt']
+  );
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(DEVICE_KEY_STORE, 'readwrite');
+    tx.objectStore(DEVICE_KEY_STORE).put(created, PAID_PDF_KEY_ID);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  return created;
+}
+
+export async function cacheEncryptedPaidPdfOffline(
+  bookId: string,
+  signedUrl: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(signedUrl);
+    if (!res.ok) return { ok: false, error: `Download failed (${res.status})` };
+    const plainBytes = await res.arrayBuffer();
+    const key = await getOrCreateDevicePdfKey();
+    const { iv, ciphertext } = await encryptBinaryBlob(key, plainBytes);
+    const combined = new Uint8Array(12 + ciphertext.byteLength);
+    combined.set(iv, 0);
+    combined.set(new Uint8Array(ciphertext), 12);
+    await localDb.reading_cache.put({
+      book_id: `${ENC_PREFIX}${bookId}`,
+      blob: new Blob([combined], { type: 'application/octet-stream' }),
+      cached_at: new Date().toISOString(),
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Encrypted caching failed.' };
+  }
+}
+
+export async function getCachedPaidPdfBlob(bookId: string): Promise<Blob | null> {
+  try {
+    const row = await localDb.reading_cache.get(`${ENC_PREFIX}${bookId}`);
+    if (!row?.blob) return null;
+    const raw = new Uint8Array(await row.blob.arrayBuffer());
+    if (raw.byteLength <= 12) return null;
+    const iv = new Uint8Array(raw.buffer.slice(0, 12));
+    const ciphertext = raw.buffer.slice(12);
+    const key = await getOrCreateDevicePdfKey();
+    const plain = await decryptBinaryBlob(key, iv, ciphertext);
+    return new Blob([plain], { type: 'application/pdf' });
+  } catch {
+    return null;
+  }
+}
+
+export async function removeCachedPaidPdf(bookId: string): Promise<void> {
+  await localDb.reading_cache.delete(`${ENC_PREFIX}${bookId}`);
+}
+
+export async function cleanupRevokedPaidPdfCache(activeBookIds: ReadonlySet<string>): Promise<number> {
+  const rows = await localDb.reading_cache.toArray();
+  const staleKeys = rows
+    .filter((r) => r.book_id.startsWith(ENC_PREFIX) && !activeBookIds.has(r.book_id.slice(ENC_PREFIX.length)))
+    .map((r) => r.book_id);
+  if (staleKeys.length > 0) {
+    await localDb.reading_cache.bulkDelete(staleKeys);
+  }
+  return staleKeys.length;
+}
 
 export async function cacheFreePdfOffline(bookId: string, pdfUrl: string): Promise<{ ok: boolean; error?: string }> {
   try {
@@ -128,21 +230,29 @@ export async function loadMyOrders(userId?: string | null): Promise<OrderRecord[
   if (supabase && userId) {
     const { data, error } = await supabase
       .from('orders')
-      .select('id, total_cents, currency, status, idempotency_key, created_at')
+      .select('id, total_cents, currency, status, idempotency_key, created_at, entitlements(book_id, books(title))')
       .eq('user_id', userId)
       .order('created_at', { ascending: false });
     if (!error && data) {
-      return data.map((row) => ({
-        id: String(row.id),
-        book_id: '',
-        book_title: 'Bookstore Order',
-        provider: 'stripe',
-        total_cents: Number(row.total_cents),
-        currency: String(row.currency),
-        status: row.status as OrderRecord['status'],
-        idempotency_key: String(row.idempotency_key),
-        created_at: String(row.created_at),
-      }));
+      return data.map((row) => {
+        const ents = (row.entitlements ?? []) as Array<{
+          book_id?: string;
+          books?: { title?: string } | Array<{ title?: string }> | null;
+        }>;
+        const firstEnt = ents[0];
+        const bookObj = Array.isArray(firstEnt?.books) ? firstEnt?.books[0] : firstEnt?.books;
+        return {
+          id: String(row.id),
+          book_id: firstEnt?.book_id ? String(firstEnt.book_id) : '',
+          book_title: bookObj?.title ? String(bookObj.title) : 'Bookstore Order',
+          provider: 'stripe',
+          total_cents: Number(row.total_cents),
+          currency: String(row.currency),
+          status: row.status as OrderRecord['status'],
+          idempotency_key: String(row.idempotency_key),
+          created_at: String(row.created_at),
+        };
+      });
     }
   }
   return readLocalOrders();
@@ -281,6 +391,13 @@ export function getReadingProgress(bookId: string): LocalReadingProgress {
       updated_at: new Date().toISOString(),
     }
   );
+}
+
+export function getMostRecentReadingProgress(): LocalReadingProgress | null {
+  const entries = Object.values(readProgressMap());
+  if (entries.length === 0) return null;
+  entries.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  return entries[0] ?? null;
 }
 
 export async function saveReadingProgress(

@@ -355,11 +355,25 @@ export function MediaPage() {
                   key={track.id}
                   className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface p-3"
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{track.title}</p>
-                    <p className="truncate text-xs text-secondary">
-                      {track.speaker_or_artist} · {formatTimestamp(track.duration_sec)}
-                    </p>
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-accent/10 text-accent">
+                      {track.artwork_url ? (
+                        <img
+                          src={track.artwork_url}
+                          alt=""
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <Headphones className="h-5 w-5" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{track.title}</p>
+                      <p className="truncate text-xs text-secondary">
+                        {track.speaker_or_artist} · {formatTimestamp(track.duration_sec)}
+                      </p>
+                    </div>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button

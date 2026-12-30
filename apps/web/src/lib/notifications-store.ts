@@ -63,15 +63,37 @@ export async function loadNotifications(userId?: string | null): Promise<Notific
   return readLocalNotifications();
 }
 
+export const NOTIFICATIONS_CHANGED_EVENT = 'chub:notifications-changed';
+
+function emitNotificationsChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(NOTIFICATIONS_CHANGED_EVENT));
+  }
+}
+
+export async function getUnreadNotificationCount(userId?: string | null): Promise<number> {
+  if (supabase && userId) {
+    const { count, error } = await supabase
+      .from('notifications')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .is('read_at', null);
+    if (!error && typeof count === 'number') return count;
+  }
+  return readLocalNotifications().filter((n) => !n.read_at).length;
+}
+
 export async function markNotificationRead(id: string, userId?: string | null): Promise<void> {
   const now = new Date().toISOString();
   if (supabase && userId && /^[0-9a-f-]{36}$/i.test(id)) {
     await supabase.from('notifications').update({ read_at: now }).eq('id', id).eq('user_id', userId);
+    emitNotificationsChanged();
     return;
   }
   writeLocalNotifications(
     readLocalNotifications().map((n) => (n.id === id ? { ...n, read_at: now } : n))
   );
+  emitNotificationsChanged();
 }
 
 export async function markAllNotificationsRead(userId?: string | null): Promise<void> {
@@ -82,9 +104,11 @@ export async function markAllNotificationsRead(userId?: string | null): Promise<
       .update({ read_at: now })
       .eq('user_id', userId)
       .is('read_at', null);
+    emitNotificationsChanged();
     return;
   }
   writeLocalNotifications(readLocalNotifications().map((n) => ({ ...n, read_at: n.read_at ?? now })));
+  emitNotificationsChanged();
 }
 
 export function loadNotificationPrefs(remotePrefs?: Record<string, unknown> | null): NotificationPrefs {
