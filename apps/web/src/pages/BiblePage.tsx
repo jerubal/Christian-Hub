@@ -1,0 +1,858 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Highlighter,
+  NotebookPen,
+  Search,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  HIGHLIGHT_COLORS,
+  NEW_TESTAMENT_BOOKS,
+  OLD_TESTAMENT_BOOKS,
+  OSIS_BOOKS,
+  formatOsisDisplay,
+  parseOsisRange,
+  searchBibleBundle,
+  splitHighlightSegments,
+  type BibleBundle,
+  type HighlightColor,
+} from '@christian-hub/shared';
+import { useAuth } from '../context/AuthContext';
+import {
+  BUNDLED_TRANSLATIONS,
+  createTag,
+  deleteHighlight,
+  listBookmarks,
+  listHighlightTagMap,
+  listHighlights,
+  listTags,
+  loadBibleBundle,
+  saveHighlight,
+  toggleBookmark,
+  toggleHighlightTag,
+} from '../lib/bible-store';
+import type { LocalBibleTag, LocalBookmark, LocalHighlight } from '../lib/db';
+
+const COLOR_SWATCH: Readonly<Record<HighlightColor, string>> = {
+  yellow: 'bg-yellow-300/45 border-yellow-500/60',
+  green: 'bg-emerald-300/40 border-emerald-500/60',
+  blue: 'bg-sky-300/40 border-sky-500/60',
+  pink: 'bg-pink-300/40 border-pink-500/60',
+  purple: 'bg-purple-300/40 border-purple-500/60',
+};
+
+const COLOR_DOT: Readonly<Record<HighlightColor, string>> = {
+  yellow: 'bg-yellow-400',
+  green: 'bg-emerald-500',
+  blue: 'bg-sky-500',
+  pink: 'bg-pink-500',
+  purple: 'bg-purple-500',
+};
+
+type BibleTab = 'read' | 'search' | 'saved';
+
+export function BiblePage() {
+  const { authUser, preferences } = useAuth();
+  const params = useParams<{ translation?: string; osis?: string }>();
+  const navigate = useNavigate();
+
+  const initialTranslation = (
+    params.translation?.toUpperCase() ||
+    preferences?.default_translation ||
+    'WEB'
+  );
+  const initialParsed = params.osis ? parseOsisRange(params.osis) : null;
+
+  const [tab, setTab] = useState<BibleTab>('read');
+  const [translation, setTranslation] = useState(
+    initialTranslation === 'KJV' ? 'KJV' : 'WEB'
+  );
+  const [book, setBook] = useState(initialParsed?.start.book ?? 'JHN');
+  const [chapter, setChapter] = useState(initialParsed?.start.chapter ?? 3);
+  const [focusVerse, setFocusVerse] = useState<number | null>(
+    initialParsed?.start.verse ?? null
+  );
+  const [fontScale, setFontScale] = useState(100);
+
+  const [bundle, setBundle] = useState<BibleBundle | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [selectedVerse, setSelectedVerse] = useState<number | null>(null);
+  const [highlights, setHighlights] = useState<LocalHighlight[]>([]);
+  const [bookmarks, setBookmarks] = useState<LocalBookmark[]>([]);
+  const [tags, setTags] = useState<LocalBibleTag[]>([]);
+  const [highlightTagMap, setHighlightTagMap] = useState<Map<string, string[]>>(new Map());
+  const [newTagInput, setNewTagInput] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Search state
+  const [query, setQuery] = useState('');
+  const [searchTestament, setSearchTestament] = useState<'ALL' | 'OT' | 'NT'>('ALL');
+  const [searchBook, setSearchBook] = useState('');
+
+  // Saved filter state
+  const [savedColorFilter, setSavedColorFilter] = useState<HighlightColor | 'all'>('all');
+  const [savedTagFilter, setSavedTagFilter] = useState<string>('all');
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2500);
+  }, []);
+
+  const reloadStudyData = useCallback(async () => {
+    const [hl, bm, tg, tm] = await Promise.all([
+      listHighlights(),
+      listBookmarks(),
+      listTags(),
+      listHighlightTagMap(),
+    ]);
+    setHighlights(hl);
+    setBookmarks(bm);
+    setTags(tg);
+    setHighlightTagMap(tm);
+  }, []);
+
+  useEffect(() => {
+    void reloadStudyData();
+  }, [reloadStudyData]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(null);
+    void loadBibleBundle(translation)
+      .then((loaded) => {
+        if (!active) return;
+        setBundle(loaded);
+        setLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setLoadError(err instanceof Error ? err.message : 'Unable to load Bible translation.');
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [translation]);
+
+  // Sync deep-link URL params when route changes
+  useEffect(() => {
+    if (params.translation) {
+      const upper = params.translation.toUpperCase();
+      if (upper === 'WEB' || upper === 'KJV') setTranslation(upper);
+    }
+    if (params.osis) {
+      const parsed = parseOsisRange(params.osis);
+      if (parsed) {
+        setBook(parsed.start.book);
+        setChapter(parsed.start.chapter);
+        setFocusVerse(parsed.start.verse);
+        setSelectedVerse(parsed.start.verse);
+        setTab('read');
+      }
+    }
+  }, [params.translation, params.osis]);
+
+  // Scroll focused verse into view once chapter renders
+  useEffect(() => {
+    if (!focusVerse || tab !== 'read' || loading) return;
+    const el = document.getElementById(`verse-${focusVerse}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [focusVerse, book, chapter, tab, loading]);
+
+  const chapterList = useMemo(() => {
+    const chMap = bundle?.books[book];
+    if (!chMap) return [1];
+    return Object.keys(chMap)
+      .map(Number)
+      .filter((n) => Number.isFinite(n))
+      .sort((a, b) => a - b);
+  }, [bundle, book]);
+
+  const verses = useMemo(() => {
+    return bundle?.books[book]?.[String(chapter)] ?? [];
+  }, [bundle, book, chapter]);
+
+  const highlightByOsis = useMemo(() => {
+    const map = new Map<string, LocalHighlight>();
+    for (const hl of highlights) {
+      map.set(hl.osis_range, hl);
+    }
+    return map;
+  }, [highlights]);
+
+  const bookmarkSet = useMemo(() => {
+    return new Set(bookmarks.map((b) => b.osis_id));
+  }, [bookmarks]);
+
+  const searchResults = useMemo(() => {
+    if (!bundle || tab !== 'search' || query.trim().length < 2) {
+      return { hits: [], total: 0, terms: [] as string[], latencyMs: null as number | null };
+    }
+    const start = performance.now();
+    const res = searchBibleBundle(bundle, {
+      query,
+      testament: searchTestament,
+      book: searchBook || undefined,
+      limit: 60,
+    });
+    const latencyMs = Math.round(performance.now() - start);
+    return {
+      hits: res.hits,
+      total: res.total,
+      terms: res.hits[0]?.matched_terms ?? [],
+      latencyMs,
+    };
+  }, [bundle, tab, query, searchTestament, searchBook]);
+
+  const filteredHighlights = useMemo(() => {
+    return highlights.filter((hl) => {
+      if (savedColorFilter !== 'all' && hl.color !== savedColorFilter) return false;
+      if (savedTagFilter !== 'all') {
+        const assigned = highlightTagMap.get(hl.id) ?? [];
+        if (!assigned.includes(savedTagFilter)) return false;
+      }
+      return true;
+    });
+  }, [highlights, savedColorFilter, savedTagFilter, highlightTagMap]);
+
+  const jumpTo = (nextBook: string, nextChapter: number, verse?: number) => {
+    setBook(nextBook);
+    setChapter(nextChapter);
+    setFocusVerse(verse ?? null);
+    setSelectedVerse(verse ?? null);
+    setTab('read');
+    const osis = `${nextBook}.${nextChapter}.${verse ?? 1}`;
+    navigate(`/bible/${translation}/${osis}`, { replace: true });
+  };
+
+  const stepChapter = (delta: -1 | 1) => {
+    const idx = chapterList.indexOf(chapter);
+    const nextIdx = idx + delta;
+    if (nextIdx >= 0 && nextIdx < chapterList.length) {
+      const target = chapterList[nextIdx];
+      if (target) jumpTo(book, target);
+      return;
+    }
+    const order = [...OLD_TESTAMENT_BOOKS, ...NEW_TESTAMENT_BOOKS];
+    const bIdx = order.indexOf(book);
+    const nextBook = order[bIdx + delta];
+    if (!nextBook || !bundle?.books[nextBook]) return;
+    const nextChapters = Object.keys(bundle.books[nextBook]!)
+      .map(Number)
+      .sort((a, b) => a - b);
+    const targetChapter = delta === 1 ? nextChapters[0] : nextChapters[nextChapters.length - 1];
+    if (targetChapter) jumpTo(nextBook, targetChapter);
+  };
+
+  const activeOsis = selectedVerse ? `${book}.${chapter}.${selectedVerse}` : null;
+  const activeText = selectedVerse ? verses[selectedVerse - 1] ?? '' : '';
+  const activeHighlight = activeOsis ? highlightByOsis.get(activeOsis) : undefined;
+  const activeTagIds = activeHighlight ? highlightTagMap.get(activeHighlight.id) ?? [] : [];
+
+  const handleHighlight = async (color: HighlightColor) => {
+    if (!activeOsis) return;
+    await saveHighlight({
+      osis_range: activeOsis,
+      translation_code: translation,
+      color,
+      userId: authUser?.id,
+    });
+    await reloadStudyData();
+    showToast(`Highlighted ${formatOsisDisplay(activeOsis)}`);
+  };
+
+  const handleRemoveHighlight = async () => {
+    if (!activeHighlight) return;
+    await deleteHighlight(activeHighlight.id, authUser?.id);
+    await reloadStudyData();
+    showToast('Highlight removed');
+  };
+
+  const handleBookmark = async () => {
+    if (!activeOsis) return;
+    const res = await toggleBookmark({
+      osis_id: activeOsis,
+      translation_code: translation,
+      label: formatOsisDisplay(activeOsis),
+      userId: authUser?.id,
+    });
+    await reloadStudyData();
+    showToast(res.saved ? 'Bookmark saved' : 'Bookmark removed');
+  };
+
+  const handleAddTag = async () => {
+    const clean = newTagInput.trim();
+    if (!clean || !activeOsis) return;
+    let hl = activeHighlight;
+    if (!hl) {
+      hl = await saveHighlight({
+        osis_range: activeOsis,
+        translation_code: translation,
+        color: 'yellow',
+        userId: authUser?.id,
+      });
+    }
+    const tag = await createTag(clean, authUser?.id);
+    await toggleHighlightTag(hl.id, tag.id, authUser?.id);
+    setNewTagInput('');
+    await reloadStudyData();
+  };
+
+  const handleCopy = async () => {
+    if (!activeOsis || !activeText) return;
+    const formatted = `"${activeText}" — ${formatOsisDisplay(activeOsis)} (${translation})`;
+    try {
+      await navigator.clipboard.writeText(formatted);
+      showToast('Verse copied');
+    } catch {
+      showToast('Clipboard unavailable');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Header & Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Bible Reader</h2>
+          <p className="text-xs text-secondary">
+            Public-domain offline bundle · {translation} {bundle ? `(${Object.keys(bundle.books).length} books)` : ''}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <select
+            aria-label="Select Bible translation"
+            value={translation}
+            onChange={(e) => {
+              const next = e.target.value;
+              setTranslation(next);
+              navigate(`/bible/${next}/${book}.${chapter}.${focusVerse ?? 1}`, { replace: true });
+            }}
+            className="rounded-lg border border-border bg-surface px-3 py-2 text-xs font-semibold text-primary"
+          >
+            {BUNDLED_TRANSLATIONS.map((tr) => (
+              <option key={tr.code} value={tr.code}>
+                {tr.code}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex items-center rounded-lg border border-border bg-surface">
+            <button
+              type="button"
+              aria-label="Decrease font size"
+              onClick={() => setFontScale((s) => Math.max(85, s - 15))}
+              className="px-2.5 py-1.5 text-xs font-bold hover:bg-canvas"
+            >
+              A-
+            </button>
+            <button
+              type="button"
+              aria-label="Increase font size"
+              onClick={() => setFontScale((s) => Math.min(200, s + 15))}
+              className="border-l border-border px-2.5 py-1.5 text-xs font-bold hover:bg-canvas"
+            >
+              A+
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div role="tablist" aria-label="Bible tools" className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface p-1">
+        {(
+          [
+            ['read', 'Read'],
+            ['search', 'Search'],
+            ['saved', `Saved (${highlights.length + bookmarks.length})`],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            type="button"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`rounded-lg py-2 text-xs font-semibold ${
+              tab === id ? 'bg-accent text-white' : 'text-secondary hover:text-primary'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {toast && (
+        <div role="status" aria-live="polite" className="rounded-lg bg-accent/10 px-3 py-2 text-xs font-medium text-accent">
+          {toast}
+        </div>
+      )}
+
+      {loading && (
+        <div className="space-y-3 rounded-xl border border-border bg-surface p-6">
+          <div className="h-5 w-40 animate-pulse rounded bg-canvas" />
+          <div className="h-4 w-full animate-pulse rounded bg-canvas" />
+          <div className="h-4 w-11/12 animate-pulse rounded bg-canvas" />
+          <div className="h-4 w-5/6 animate-pulse rounded bg-canvas" />
+          <p className="pt-2 text-xs text-secondary">Loading offline {translation} Bible into IndexedDB…</p>
+        </div>
+      )}
+
+      {loadError && (
+        <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 p-5 text-sm text-danger">
+          {loadError}
+        </div>
+      )}
+
+      {/* READ TAB */}
+      {!loading && !loadError && tab === 'read' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface p-3">
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Select book"
+                value={book}
+                onChange={(e) => jumpTo(e.target.value, 1)}
+                className="rounded-lg border border-border bg-canvas px-3 py-2 text-sm font-medium text-primary"
+              >
+                <optgroup label="Old Testament">
+                  {OLD_TESTAMENT_BOOKS.map((code) => (
+                    <option key={code} value={code}>
+                      {OSIS_BOOKS[code]}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="New Testament">
+                  {NEW_TESTAMENT_BOOKS.map((code) => (
+                    <option key={code} value={code}>
+                      {OSIS_BOOKS[code]}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+
+              <select
+                aria-label="Select chapter"
+                value={chapter}
+                onChange={(e) => jumpTo(book, Number(e.target.value))}
+                className="rounded-lg border border-border bg-canvas px-3 py-2 text-sm font-medium text-primary"
+              >
+                {chapterList.map((num) => (
+                  <option key={num} value={num}>
+                    Ch. {num}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Previous chapter"
+                onClick={() => stepChapter(-1)}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-border hover:bg-canvas"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Next chapter"
+                onClick={() => stepChapter(1)}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-border hover:bg-canvas"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <article
+            className="rounded-xl border border-border bg-surface p-5 font-serif leading-[1.75] sm:p-7"
+            style={{ fontSize: `${fontScale}%` }}
+          >
+            <h3 className="mb-4 font-sans text-lg font-bold">
+              {OSIS_BOOKS[book]} {chapter}{' '}
+              <span className="text-xs font-medium text-secondary">({translation})</span>
+            </h3>
+
+            <div className="space-y-2 max-w-[70ch]">
+              {verses.map((text, idx) => {
+                if (!text) return null;
+                const verseNum = idx + 1;
+                const osis = `${book}.${chapter}.${verseNum}`;
+                const hl = highlightByOsis.get(osis);
+                const isSelected = selectedVerse === verseNum;
+                const isBookmarked = bookmarkSet.has(osis);
+                const assignedTags = hl ? highlightTagMap.get(hl.id) ?? [] : [];
+
+                return (
+                  <button
+                    key={osis}
+                    id={`verse-${verseNum}`}
+                    type="button"
+                    onClick={() => setSelectedVerse((cur) => (cur === verseNum ? null : verseNum))}
+                    className={`block w-full rounded-md border border-transparent px-2 py-1 text-left transition-colors ${
+                      hl ? COLOR_SWATCH[hl.color] : 'hover:bg-canvas'
+                    } ${isSelected ? 'ring-2 ring-accent' : ''}`}
+                  >
+                    <sup className="mr-1.5 font-sans text-[0.65em] font-semibold text-accent">
+                      {verseNum}
+                    </sup>
+                    <span>{text}</span>
+                    {isBookmarked && (
+                      <Bookmark className="ml-1.5 inline h-3.5 w-3.5 fill-accent text-accent" aria-label="Bookmarked" />
+                    )}
+                    {assignedTags.length > 0 && (
+                      <span className="ml-2 inline-flex flex-wrap gap-1 align-middle font-sans">
+                        {assignedTags.map((tid) => {
+                          const tagName = tags.find((t) => t.id === tid)?.name;
+                          return tagName ? (
+                            <span
+                              key={tid}
+                              className="rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent"
+                            >
+                              #{tagName}
+                            </span>
+                          ) : null;
+                        })}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </article>
+
+          {/* Selected Verse Action Bar */}
+          {activeOsis && (
+            <section
+              aria-label={`Actions for ${formatOsisDisplay(activeOsis)}`}
+              className="space-y-3 rounded-xl border border-accent/40 bg-surface p-4 shadow-sm"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold">{formatOsisDisplay(activeOsis)}</p>
+                <button
+                  type="button"
+                  aria-label="Close verse actions"
+                  onClick={() => setSelectedVerse(null)}
+                  className="rounded-full p-1 hover:bg-canvas"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex items-center gap-1 text-xs text-secondary">
+                  <Highlighter className="h-3.5 w-3.5" /> Highlight:
+                </span>
+                {HIGHLIGHT_COLORS.map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    aria-label={`Highlight ${color}`}
+                    onClick={() => void handleHighlight(color)}
+                    className={`h-7 w-7 rounded-full border-2 ${COLOR_DOT[color]} ${
+                      activeHighlight?.color === color ? 'border-primary scale-110' : 'border-transparent'
+                    }`}
+                  />
+                ))}
+                {activeHighlight && (
+                  <button
+                    type="button"
+                    aria-label="Remove highlight"
+                    onClick={() => void handleRemoveHighlight()}
+                    className="rounded-lg border border-border px-2 py-1 text-xs text-danger hover:bg-danger/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={newTagInput}
+                  onChange={(e) => setNewTagInput(e.target.value)}
+                  placeholder="Add topical tag (e.g. Anxiety, Faith)"
+                  maxLength={40}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleAddTag();
+                    }
+                  }}
+                  className="min-w-[200px] flex-1 rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs text-primary"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleAddTag()}
+                  className="flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-canvas"
+                >
+                  <Tag className="h-3.5 w-3.5" /> Add Tag
+                </button>
+              </div>
+
+              {tags.length > 0 && activeHighlight && (
+                <div className="flex flex-wrap gap-1.5">
+                  {tags.map((tg) => {
+                    const active = activeTagIds.includes(tg.id);
+                    return (
+                      <button
+                        key={tg.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={async () => {
+                          await toggleHighlightTag(activeHighlight.id, tg.id, authUser?.id);
+                          await reloadStudyData();
+                        }}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                          active
+                            ? 'border-accent bg-accent text-white'
+                            : 'border-border text-secondary'
+                        }`}
+                      >
+                        #{tg.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleBookmark()}
+                  className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-canvas"
+                >
+                  <Bookmark className="h-3.5 w-3.5" />
+                  {bookmarkSet.has(activeOsis) ? 'Bookmarked' : 'Bookmark'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy()}
+                  className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-canvas"
+                >
+                  <Copy className="h-3.5 w-3.5" /> Copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/notebook?ref=bible&translation=${translation}&osis=${activeOsis}`)
+                  }
+                  className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"
+                >
+                  <NotebookPen className="h-3.5 w-3.5" /> Save to Notebook
+                </button>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* SEARCH TAB */}
+      {!loading && !loadError && tab === 'search' && (
+        <div className="space-y-4">
+          <div className="space-y-3 rounded-xl border border-border bg-surface p-4">
+            <label className="relative block">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-secondary" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder='Search keywords or "exact phrase" (runs offline)'
+                className="w-full rounded-lg border border-border bg-canvas py-2 pl-9 pr-3 text-sm text-primary"
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <select
+                aria-label="Filter by testament"
+                value={searchTestament}
+                onChange={(e) => setSearchTestament(e.target.value as 'ALL' | 'OT' | 'NT')}
+                className="rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs font-medium"
+              >
+                <option value="ALL">All Books</option>
+                <option value="OT">Old Testament</option>
+                <option value="NT">New Testament</option>
+              </select>
+              <select
+                aria-label="Filter by book"
+                value={searchBook}
+                onChange={(e) => setSearchBook(e.target.value)}
+                className="rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs font-medium"
+              >
+                <option value="">Any Book</option>
+                {[...OLD_TESTAMENT_BOOKS, ...NEW_TESTAMENT_BOOKS].map((code) => (
+                  <option key={code} value={code}>
+                    {OSIS_BOOKS[code]}
+                  </option>
+                ))}
+              </select>
+              {searchResults.latencyMs !== null && query.trim().length >= 2 && (
+                <span className="self-center text-xs text-secondary">
+                  {searchResults.total} match{searchResults.total === 1 ? '' : 'es'} in {searchResults.latencyMs}ms
+                </span>
+              )}
+            </div>
+          </div>
+
+          {query.trim().length >= 2 && searchResults.hits.length === 0 && (
+            <p className="rounded-xl border border-border bg-surface p-5 text-sm text-secondary">
+              No verses matched &ldquo;{query}&rdquo; in {translation}.
+            </p>
+          )}
+
+          <div className="space-y-2">
+            {searchResults.hits.map((hit) => (
+              <button
+                key={hit.osis_id}
+                type="button"
+                onClick={() => jumpTo(hit.book, hit.chapter, hit.verse)}
+                className="block w-full rounded-xl border border-border bg-surface p-4 text-left hover:border-accent"
+              >
+                <p className="text-xs font-semibold text-accent">
+                  {hit.book_name} {hit.chapter}:{hit.verse} ({translation})
+                </p>
+                <p className="mt-1 font-serif text-sm leading-relaxed">
+                  {splitHighlightSegments(hit.text, searchResults.terms).map((seg, i) =>
+                    seg.match ? (
+                      <mark key={i} className="rounded bg-yellow-300/60 px-0.5 text-primary">
+                        {seg.text}
+                      </mark>
+                    ) : (
+                      <span key={i}>{seg.text}</span>
+                    )
+                  )}
+                </p>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* SAVED TAB */}
+      {!loading && !loadError && tab === 'saved' && (
+        <div className="space-y-5">
+          <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Highlights ({filteredHighlights.length})</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Filter highlights by color"
+                  value={savedColorFilter}
+                  onChange={(e) => setSavedColorFilter(e.target.value as HighlightColor | 'all')}
+                  className="rounded-lg border border-border bg-canvas px-2.5 py-1 text-xs"
+                >
+                  <option value="all">All colors</option>
+                  {HIGHLIGHT_COLORS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter highlights by tag"
+                  value={savedTagFilter}
+                  onChange={(e) => setSavedTagFilter(e.target.value)}
+                  className="rounded-lg border border-border bg-canvas px-2.5 py-1 text-xs"
+                >
+                  <option value="all">All tags</option>
+                  {tags.map((tg) => (
+                    <option key={tg.id} value={tg.id}>
+                      #{tg.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {filteredHighlights.length === 0 ? (
+              <p className="text-xs text-secondary">
+                No highlights yet — tap any verse in the Read tab to highlight or tag it.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {filteredHighlights.map((hl) => {
+                  const parsed = parseOsisRange(hl.osis_range);
+                  const assigned = highlightTagMap.get(hl.id) ?? [];
+                  return (
+                    <div
+                      key={hl.id}
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 ${COLOR_SWATCH[hl.color]}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (parsed) jumpTo(parsed.start.book, parsed.start.chapter, parsed.start.verse);
+                        }}
+                        className="text-left text-sm font-medium"
+                      >
+                        {formatOsisDisplay(hl.osis_range)}{' '}
+                        <span className="text-xs text-secondary">({hl.translation_code})</span>
+                        {assigned.map((tid) => {
+                          const tName = tags.find((t) => t.id === tid)?.name;
+                          return tName ? (
+                            <span key={tid} className="ml-1.5 text-xs text-accent">
+                              #{tName}
+                            </span>
+                          ) : null;
+                        })}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove highlight for ${formatOsisDisplay(hl.osis_range)}`}
+                        onClick={async () => {
+                          await deleteHighlight(hl.id, authUser?.id);
+                          await reloadStudyData();
+                        }}
+                        className="rounded p-1 text-danger hover:bg-danger/10"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
+            <h3 className="text-sm font-semibold">Bookmarks ({bookmarks.length})</h3>
+            {bookmarks.length === 0 ? (
+              <p className="text-xs text-secondary">No bookmarks yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {bookmarks.map((bm) => {
+                  const parsed = parseOsisRange(bm.osis_id);
+                  return (
+                    <button
+                      key={bm.id}
+                      type="button"
+                      onClick={() => {
+                        if (parsed) jumpTo(parsed.start.book, parsed.start.chapter, parsed.start.verse);
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg border border-border bg-canvas px-3 py-2 text-left text-sm font-medium hover:border-accent"
+                    >
+                      <span>{bm.label}</span>
+                      <span className="text-xs text-secondary">{bm.translation_code}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

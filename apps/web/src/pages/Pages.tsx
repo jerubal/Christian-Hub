@@ -52,7 +52,11 @@ export function HomePage() {
           “In nothing be anxious, but in everything, by prayer and petition with thanksgiving, let
           your requests be made known to God.”
         </blockquote>
-        <p className="mt-2 text-sm text-secondary">{formatOsisDisplay('PHP.4.6')} (WEB)</p>
+        <p className="mt-2 text-sm text-secondary">
+          <Link to="/bible/WEB/PHP.4.6" className="text-accent underline">
+            {formatOsisDisplay('PHP.4.6')} (WEB)
+          </Link>
+        </p>
       </section>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -78,18 +82,6 @@ export function HomePage() {
         </section>
       </div>
     </div>
-  );
-}
-
-export function BiblePage() {
-  return (
-    <section className="space-y-4">
-      <h2 className="text-2xl font-bold tracking-tight">Bible Reader</h2>
-      <p className="text-sm text-secondary">
-        Sprint 2 will load bundled offline public-domain translations (KJV &amp; WEB) into IndexedDB
-        with OSIS canonical IDs such as <code>{formatOsisDisplay('JHN.3.16')}</code>.
-      </p>
-    </section>
   );
 }
 

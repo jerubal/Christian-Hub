@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { NoteTemplate, PrayerStatus } from '@christian-hub/shared';
+import type { BibleBundle, HighlightColor, NoteTemplate, PrayerStatus } from '@christian-hub/shared';
 
 export interface LocalBibleVerse {
   key: string; // `${translation}:${osis_id}`
@@ -9,6 +9,44 @@ export interface LocalBibleVerse {
   chapter: number;
   verse: number;
   text: string;
+}
+
+export interface LocalBibleBundle {
+  translation_code: string;
+  version: string;
+  bundle: BibleBundle;
+  loaded_at: string;
+}
+
+export interface LocalHighlight {
+  id: string;
+  osis_range: string;
+  translation_code: string;
+  color: HighlightColor;
+  created_at: string;
+  updated_at: string;
+  pending_sync: boolean;
+}
+
+export interface LocalBookmark {
+  id: string;
+  osis_id: string;
+  translation_code: string;
+  label: string;
+  created_at: string;
+  pending_sync: boolean;
+}
+
+export interface LocalBibleTag {
+  id: string;
+  name: string;
+  created_at: string;
+}
+
+export interface LocalHighlightTag {
+  key: string; // `${highlight_id}:${tag_id}`
+  highlight_id: string;
+  tag_id: string;
 }
 
 export interface LocalNoteRecord {
@@ -37,7 +75,7 @@ export interface LocalOfflineAudio {
 
 export interface OutboxMutation {
   client_mutation_id: string;
-  entity_type: 'note' | 'highlight' | 'reading_progress' | 'playback_progress' | 'plan_day';
+  entity_type: 'note' | 'highlight' | 'bookmark' | 'reading_progress' | 'playback_progress' | 'plan_day';
   payload: Record<string, unknown>;
   base_version?: number;
   attempts: number;
@@ -51,6 +89,11 @@ export interface MetaEntry {
 
 class ChristianHubDB extends Dexie {
   bible_verses!: EntityTable<LocalBibleVerse, 'key'>;
+  bible_bundles!: EntityTable<LocalBibleBundle, 'translation_code'>;
+  bible_highlights!: EntityTable<LocalHighlight, 'id'>;
+  bible_bookmarks!: EntityTable<LocalBookmark, 'id'>;
+  bible_tags!: EntityTable<LocalBibleTag, 'id'>;
+  highlight_tags!: EntityTable<LocalHighlightTag, 'key'>;
   notes_cache!: EntityTable<LocalNoteRecord, 'id'>;
   reading_cache!: EntityTable<LocalReadingCache, 'book_id'>;
   audio_offline!: EntityTable<LocalOfflineAudio, 'track_id'>;
@@ -61,6 +104,19 @@ class ChristianHubDB extends Dexie {
     super('christian-hub-local');
     this.version(1).stores({
       bible_verses: 'key, translation_code, book, [translation_code+book+chapter]',
+      notes_cache: 'id, template, updated_at, pending_sync',
+      reading_cache: 'book_id, cached_at',
+      audio_offline: 'track_id, cached_at',
+      outbox: 'client_mutation_id, entity_type, created_at',
+      meta: 'key',
+    });
+    this.version(2).stores({
+      bible_verses: 'key, translation_code, book, [translation_code+book+chapter]',
+      bible_bundles: 'translation_code, version',
+      bible_highlights: 'id, osis_range, translation_code, color, updated_at, pending_sync',
+      bible_bookmarks: 'id, osis_id, translation_code, created_at, pending_sync',
+      bible_tags: 'id, name',
+      highlight_tags: 'key, highlight_id, tag_id',
       notes_cache: 'id, template, updated_at, pending_sync',
       reading_cache: 'book_id, cached_at',
       audio_offline: 'track_id, cached_at',

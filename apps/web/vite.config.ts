@@ -37,8 +37,9 @@ export default defineConfig({
             handler: 'NetworkOnly',
           },
           {
-            // Bundled public-domain Bible JSON updates by version hash
-            urlPattern: ({ url }) => url.pathname.includes('/bible/'),
+            // Bundled public-domain Bible JSON updates by version hash (only .json, never SPA HTML routes)
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/bible/') && url.pathname.endsWith('.json'),
             handler: 'CacheFirst',
             options: {
               cacheName: 'bible-bundles',

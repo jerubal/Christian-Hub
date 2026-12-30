@@ -1,15 +1,11 @@
+import { Suspense, lazy } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { RequireAuth, RequireRole } from './components/RouteGuards';
 import { AuthProvider } from './context/AuthContext';
 import { MediaFocusProvider } from './context/MediaFocusContext';
 import { ThemeProvider } from './context/ThemeContext';
-import { AdminConsolePage } from './pages/AdminConsolePage';
-import { AuthPage } from './pages/AuthPage';
-import { PrivacyPage, TermsPage } from './pages/LegalPages';
-import { OnboardingPage } from './pages/OnboardingPage';
 import {
-  BiblePage,
   CommunityPage,
   HomePage,
   LibraryPage,
@@ -17,8 +13,33 @@ import {
   NotFoundPage,
   NotebookPage,
 } from './pages/Pages';
-import { ResetPasswordPage } from './pages/ResetPasswordPage';
-import { SettingsPage } from './pages/SettingsPage';
+
+const BiblePage = lazy(() => import('./pages/BiblePage').then((m) => ({ default: m.BiblePage })));
+const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })));
+const ResetPasswordPage = lazy(() =>
+  import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
+);
+const OnboardingPage = lazy(() =>
+  import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+const AdminConsolePage = lazy(() =>
+  import('./pages/AdminConsolePage').then((m) => ({ default: m.AdminConsolePage }))
+);
+const TermsPage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.TermsPage })));
+const PrivacyPage = lazy(() =>
+  import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPage }))
+);
+
+function RouteFallback() {
+  return (
+    <div role="status" className="py-12 text-center text-sm text-secondary">
+      Loading…
+    </div>
+  );
+}
 
 export function App() {
   return (
@@ -27,38 +48,42 @@ export function App() {
         <MediaFocusProvider>
           <BrowserRouter>
             <AppShell>
-              <Routes>
-                <Route path="/" element={<HomePage />} />
-                <Route path="/auth" element={<AuthPage />} />
-                <Route path="/reset-password" element={<ResetPasswordPage />} />
-                <Route path="/terms" element={<TermsPage />} />
-                <Route path="/privacy" element={<PrivacyPage />} />
-                <Route
-                  path="/onboarding"
-                  element={
-                    <RequireAuth>
-                      <OnboardingPage />
-                    </RequireAuth>
-                  }
-                />
-                <Route path="/bible/*" element={<BiblePage />} />
-                <Route path="/media" element={<MediaPage />} />
-                <Route path="/audio/:id" element={<MediaPage />} />
-                <Route path="/video/:id" element={<MediaPage />} />
-                <Route path="/library/*" element={<LibraryPage />} />
-                <Route path="/community/*" element={<CommunityPage />} />
-                <Route path="/notebook/*" element={<NotebookPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route
-                  path="/admin/*"
-                  element={
-                    <RequireRole allowed={['moderator', 'admin']}>
-                      <AdminConsolePage />
-                    </RequireRole>
-                  }
-                />
-                <Route path="*" element={<NotFoundPage />} />
-              </Routes>
+              <Suspense fallback={<RouteFallback />}>
+                <Routes>
+                  <Route path="/" element={<HomePage />} />
+                  <Route path="/auth" element={<AuthPage />} />
+                  <Route path="/reset-password" element={<ResetPasswordPage />} />
+                  <Route path="/terms" element={<TermsPage />} />
+                  <Route path="/privacy" element={<PrivacyPage />} />
+                  <Route
+                    path="/onboarding"
+                    element={
+                      <RequireAuth>
+                        <OnboardingPage />
+                      </RequireAuth>
+                    }
+                  />
+                  <Route path="/bible" element={<BiblePage />} />
+                  <Route path="/bible/:translation" element={<BiblePage />} />
+                  <Route path="/bible/:translation/:osis" element={<BiblePage />} />
+                  <Route path="/media" element={<MediaPage />} />
+                  <Route path="/audio/:id" element={<MediaPage />} />
+                  <Route path="/video/:id" element={<MediaPage />} />
+                  <Route path="/library/*" element={<LibraryPage />} />
+                  <Route path="/community/*" element={<CommunityPage />} />
+                  <Route path="/notebook/*" element={<NotebookPage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route
+                    path="/admin/*"
+                    element={
+                      <RequireRole allowed={['moderator', 'admin']}>
+                        <AdminConsolePage />
+                      </RequireRole>
+                    }
+                  />
+                  <Route path="*" element={<NotFoundPage />} />
+                </Routes>
+              </Suspense>
             </AppShell>
           </BrowserRouter>
         </MediaFocusProvider>
