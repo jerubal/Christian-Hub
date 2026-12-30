@@ -5,7 +5,7 @@
 
 begin;
 
-select plan(12);
+select plan(14);
 
 -- 1. Every public table must have RLS enabled
 select is(
@@ -83,6 +83,18 @@ select ok(
 select ok(
   not has_function_privilege('anon', 'public.post_chat_message_v2(uuid, text, boolean, public.chat_card_type, jsonb)', 'EXECUTE'),
   'anon role cannot execute post_chat_message_v2'
+);
+
+-- 13. Order fulfillment webhook RPC is revoked from authenticated clients
+select ok(
+  not has_function_privilege('authenticated', 'public.fulfill_paid_order(uuid, text, text, text)', 'EXECUTE'),
+  'authenticated role cannot execute fulfill_paid_order'
+);
+
+-- 14. Order fulfillment webhook RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.fulfill_paid_order(uuid, text, text, text)', 'EXECUTE'),
+  'anon role cannot execute fulfill_paid_order'
 );
 
 select * from finish();

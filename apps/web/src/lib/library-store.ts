@@ -1,4 +1,8 @@
-import type { BookSummary } from '@christian-hub/shared';
+import type {
+  BookSummary,
+  OrderRecord,
+  PaymentProviderName,
+} from '@christian-hub/shared';
 import { supabase } from './supabase';
 
 export const SAMPLE_BOOKS: BookSummary[] = [
@@ -42,20 +46,156 @@ export const SAMPLE_BOOKS: BookSummary[] = [
   },
   {
     id: 'paid-preview-study-guide',
-    title: 'Walking in Wisdom Study Guide (Phase 3 Preview)',
+    title: 'Walking in Wisdom Study Guide',
     author: 'Publisher Partner Catalog',
     category: 'Bible Study',
     language: 'en',
     description:
-      'Paid Bookstore item — delivered in Phase 3 via 15-minute signed Cloudflare R2 URLs with Chapa/Stripe dual-rail checkout.',
+      'Paid Bookstore edition delivered via 15-minute signed Cloudflare R2 URLs with Chapa/Stripe dual-rail checkout.',
     page_count: 140,
     has_text_layer: true,
     is_free: false,
     price_cents: 900,
     currency: 'USD',
     pdf_url: null,
+    sample_pages: [
+      'Chapter 1 Sample Preview: Wisdom begins with reverent humility before God and attentive reading of Scripture in daily life.',
+    ],
   },
 ];
+
+const LOCAL_ORDERS_KEY = 'chub-demo-orders';
+
+function readLocalOrders(): OrderRecord[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_ORDERS_KEY);
+    return raw ? (JSON.parse(raw) as OrderRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalOrders(rows: OrderRecord[]): void {
+  try {
+    localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(rows));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export async function loadActiveEntitlements(userId?: string | null): Promise<Set<string>> {
+  if (!supabase || !userId) return new Set();
+  const { data, error } = await supabase
+    .from('entitlements')
+    .select('book_id')
+    .eq('user_id', userId)
+    .eq('status', 'active');
+  if (error || !data) return new Set();
+  return new Set(data.map((r) => String(r.book_id)));
+}
+
+export async function loadMyOrders(userId?: string | null): Promise<OrderRecord[]> {
+  if (supabase && userId) {
+    const { data, error } = await supabase
+      .from('orders')
+      .select('id, total_cents, currency, status, idempotency_key, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+    if (!error && data) {
+      return data.map((row) => ({
+        id: String(row.id),
+        book_id: '',
+        book_title: 'Bookstore Order',
+        provider: 'stripe',
+        total_cents: Number(row.total_cents),
+        currency: String(row.currency),
+        status: row.status as OrderRecord['status'],
+        idempotency_key: String(row.idempotency_key),
+        created_at: String(row.created_at),
+      }));
+    }
+  }
+  return readLocalOrders();
+}
+
+export async function createCheckoutOrder(input: {
+  book: BookSummary;
+  provider: PaymentProviderName;
+  userId?: string | null;
+}): Promise<{ order: OrderRecord | null; note: string; error: string | null }> {
+  const idempotencyKey = crypto.randomUUID();
+  if (supabase && input.userId && /^[0-9a-f-]{36}$/i.test(input.book.id)) {
+    const { data, error } = await supabase.rpc('create_paid_order', {
+      p_book_id: input.book.id,
+      p_idempotency_key: idempotencyKey,
+    });
+    if (error || !data) {
+      return { order: null, note: '', error: error?.message ?? 'Unable to create order.' };
+    }
+    const row = data as Record<string, unknown>;
+    return {
+      order: {
+        id: String(row.id),
+        book_id: input.book.id,
+        book_title: input.book.title,
+        provider: input.provider,
+        total_cents: Number(row.total_cents),
+        currency: String(row.currency),
+        status: row.status as OrderRecord['status'],
+        idempotency_key: idempotencyKey,
+        created_at: String(row.created_at),
+      },
+      note: `Pending order created for ${input.provider.toUpperCase()}. Connect live ${input.provider.toUpperCase()} keys in workers/commerce-api to redirect to hosted checkout and fulfill via verified webhook.`,
+      error: null,
+    };
+  }
+
+  const order: OrderRecord = {
+    id: crypto.randomUUID(),
+    book_id: input.book.id,
+    book_title: input.book.title,
+    provider: input.provider,
+    total_cents: input.book.price_cents,
+    currency: input.book.currency,
+    status: 'pending',
+    idempotency_key: idempotencyKey,
+    created_at: new Date().toISOString(),
+  };
+  writeLocalOrders([order, ...readLocalOrders()]);
+  return {
+    order,
+    note: `Preview pending order saved locally for ${input.provider.toUpperCase()}. Entitlement unlocks strictly after verified server webhook (never client-side).`,
+    error: null,
+  };
+}
+
+export async function requestSignedPaidPdfUrl(bookId: string): Promise<{
+  url: string | null;
+  expires_at: string | null;
+  error: string | null;
+}> {
+  const apiBase = (import.meta.env.VITE_COMMERCE_API_BASE_URL as string | undefined)?.replace(/\/$/, '');
+  if (!apiBase || !supabase) {
+    return {
+      url: null,
+      expires_at: null,
+      error: 'Connect VITE_COMMERCE_API_BASE_URL & workers/commerce-api to issue 15-minute R2 presigned PDF URLs.',
+    };
+  }
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) return { url: null, expires_at: null, error: 'Sign in required.' };
+
+  const res = await fetch(`${apiBase}/api/v1/library/books/${encodeURIComponent(bookId)}/read-session`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const json = (await res.json()) as { url?: string; expires_at?: string; message?: string };
+  if (!res.ok || !json.url) {
+    return { url: null, expires_at: null, error: json.message ?? `Access denied (${res.status}).` };
+  }
+  return { url: json.url, expires_at: json.expires_at ?? null, error: null };
+}
 
 export interface LocalReadingProgress {
   book_id: string;

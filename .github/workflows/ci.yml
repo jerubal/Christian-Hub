@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Enforce ADR-0003 (forbid YouTube search.list in sync client/worker)
+        run: |
+          if grep -rnE "youtube/v3/search|googleapis\.com/youtube/v3/search" workers/youtube-sync/src/ apps/web/src/; then
+            echo "ERROR: Forbidden YouTube search.list endpoint detected (ADR-0003)."
+            exit 1
+          fi
+          echo "ADR-0003 check passed."
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build all workspaces
+        run: npm run build
+
+      - name: Dry-run YouTube sync quota check
+        run: npm run sync:youtube:dry

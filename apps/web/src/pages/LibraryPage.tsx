@@ -1,27 +1,40 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Bookmark,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   Lock,
   NotebookPen,
+  Receipt,
+  RefreshCw,
   Search,
+  Share2,
 } from 'lucide-react';
 import {
   MAX_PRIVATE_NOTE_QUOTE_CHARS,
+  canAccessFullBook,
+  formatPrice,
+  isSignedUrlExpiringSoon,
   truncateExcerpt,
   type BookSummary,
+  type OrderRecord,
+  type PaymentProviderName,
 } from '@christian-hub/shared';
 import { useAuth } from '../context/AuthContext';
 import {
+  createCheckoutOrder,
   getReadingProgress,
+  loadActiveEntitlements,
   loadBookCatalog,
+  loadMyOrders,
+  requestSignedPaidPdfUrl,
   saveReadingProgress,
 } from '../lib/library-store';
 
-type TierFilter = 'free' | 'paid' | 'all';
+type TierFilter = 'free' | 'paid' | 'orders' | 'all';
 
 export function LibraryPage() {
   const { authUser } = useAuth();
@@ -30,6 +43,8 @@ export function LibraryPage() {
   const navigate = useNavigate();
 
   const [books, setBooks] = useState<BookSummary[]>([]);
+  const [entitlements, setEntitlements] = useState<Set<string>>(new Set());
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [isSampleData, setIsSampleData] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -38,29 +53,40 @@ export function LibraryPage() {
   const [category, setCategory] = useState('all');
   const [query, setQuery] = useState('');
 
-  // Reader state
+  // Reader & Checkout state
   const [page, setPage] = useState(1);
   const [bookmarks, setBookmarks] = useState<number[]>([]);
   const [fontScale, setFontScale] = useState(100);
   const [quoteText, setQuoteText] = useState('');
+  const [sampleOpen, setSampleOpen] = useState(false);
+  const [provider, setProvider] = useState<PaymentProviderName>('chapa');
+  const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [signedSession, setSignedSession] = useState<{ url: string; expires_at: string | null } | null>(null);
+
+  const reloadCatalog = useCallback(async () => {
+    const [catRes, entRes, ordRes] = await Promise.all([
+      loadBookCatalog(),
+      loadActiveEntitlements(authUser?.id),
+      loadMyOrders(authUser?.id),
+    ]);
+    setBooks(catRes.books);
+    setIsSampleData(catRes.isSampleData);
+    setEntitlements(entRes);
+    setOrders(ordRes);
+    setLoading(false);
+  }, [authUser?.id]);
 
   useEffect(() => {
-    let active = true;
-    void loadBookCatalog().then((res) => {
-      if (!active) return;
-      setBooks(res.books);
-      setIsSampleData(res.isSampleData);
-      setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void reloadCatalog();
+  }, [reloadCatalog]);
 
   const activeBook = useMemo(
     () => (bookId ? books.find((b) => b.id === bookId) ?? null : null),
     [books, bookId]
   );
+
+  const hasFullAccess = activeBook ? canAccessFullBook(activeBook.is_free, entitlements, activeBook.id) : false;
 
   useEffect(() => {
     if (!activeBook) return;
@@ -73,7 +99,35 @@ export function LibraryPage() {
     setPage(targetPage);
     setBookmarks(saved.bookmarks);
     setQuoteText('');
+    setSampleOpen(false);
+    setCheckoutNotice(null);
+    setCheckoutError(null);
+    setSignedSession(null);
   }, [activeBook, searchParams]);
+
+  // Auto-refresh short-lived R2 signed URLs before 15-min expiry (FR-LIB-03)
+  const refreshSignedUrl = useCallback(async () => {
+    if (!activeBook || activeBook.is_free || !hasFullAccess) return;
+    const res = await requestSignedPaidPdfUrl(activeBook.id);
+    if (res.error || !res.url) {
+      setCheckoutError(res.error ?? 'Unable to issue signed PDF URL.');
+      return;
+    }
+    setSignedSession({ url: res.url, expires_at: res.expires_at });
+  }, [activeBook, hasFullAccess]);
+
+  useEffect(() => {
+    if (!activeBook || activeBook.is_free || !hasFullAccess) return;
+    if (!signedSession || isSignedUrlExpiringSoon(signedSession.expires_at)) {
+      void refreshSignedUrl();
+    }
+    const timer = window.setInterval(() => {
+      if (signedSession && isSignedUrlExpiringSoon(signedSession.expires_at)) {
+        void refreshSignedUrl();
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [activeBook, hasFullAccess, signedSession, refreshSignedUrl]);
 
   const updatePage = (nextPage: number) => {
     if (!activeBook) return;
@@ -136,7 +190,20 @@ export function LibraryPage() {
     navigate(`/notebook?${params.toString()}`);
   };
 
-  // READER VIEW (/library/:bookId)
+  const handleShareQuoteToChat = (sourceText?: string) => {
+    if (!activeBook) return;
+    const selected = sourceText || window.getSelection()?.toString() || quoteText;
+    const params = new URLSearchParams({
+      card: 'book_quote',
+      title: `${activeBook.title} (p.${page})`,
+      excerpt: selected,
+      url: `/library/${encodeURIComponent(activeBook.id)}?page=${page}`,
+      paid: activeBook.is_free ? '0' : '1',
+    });
+    navigate(`/community?${params.toString()}`);
+  };
+
+  // BOOK DETAIL / READER VIEW (/library/:bookId)
   if (bookId && !loading) {
     if (!activeBook) {
       return (
@@ -153,31 +220,126 @@ export function LibraryPage() {
       );
     }
 
-    if (!activeBook.is_free) {
+    // Paid book without active entitlement: Preview chapter + dual-rail checkout (FR-LIB-05, 06)
+    if (!hasFullAccess) {
+      const sampleText = activeBook.sample_pages?.[0];
       return (
-        <section className="space-y-4 rounded-xl border border-border bg-surface p-6">
+        <section className="space-y-5">
           <button
             type="button"
             onClick={() => navigate('/library')}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent underline"
           >
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to Library
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to Bookstore
           </button>
-          <div className="flex items-start gap-3">
-            <Lock className="mt-1 h-6 w-6 text-warning" />
-            <div className="space-y-1">
-              <h2 className="text-xl font-bold">{activeBook.title}</h2>
-              <p className="text-sm text-secondary">{activeBook.author}</p>
-              <p className="pt-2 text-xs text-secondary">
-                Paid Bookstore checkout (`Chapa` / `Stripe`) and 15-minute signed Cloudflare R2 PDF
-                delivery launch in <strong>Phase 3 (`FR-LIB-03, 05`)</strong>.
-              </p>
+
+          <div className="space-y-4 rounded-xl border border-border bg-surface p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2.5 py-0.5 text-[11px] font-semibold text-warning">
+                  <Lock className="h-3 w-3" /> Paid Bookstore · {formatPrice(activeBook.price_cents, activeBook.currency)}
+                </span>
+                <h2 className="text-2xl font-bold">{activeBook.title}</h2>
+                <p className="text-sm text-secondary">{activeBook.author} · {activeBook.page_count} pages</p>
+              </div>
             </div>
+
+            <p className="text-sm leading-relaxed text-secondary">{activeBook.description}</p>
+
+            {/* Sample / Preview Chapter (FR-LIB-06) */}
+            {sampleText && (
+              <div className="space-y-2 rounded-lg border border-border bg-canvas p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-accent">
+                    Free Sample Preview
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSampleOpen((v) => !v)}
+                    className="text-xs font-medium text-accent underline"
+                  >
+                    {sampleOpen ? 'Hide Preview' : 'Read Sample Chapter'}
+                  </button>
+                </div>
+                {sampleOpen && (
+                  <p className="font-serif text-sm leading-relaxed">{sampleText}</p>
+                )}
+              </div>
+            )}
+
+            {/* Dual-Rail Payment Selector (OD-03: Chapa + Stripe) */}
+            <fieldset className="space-y-2 pt-2">
+              <legend className="text-xs font-semibold uppercase tracking-wide text-secondary">
+                Choose Payment Rail (`OD-03`)
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    ['chapa', 'Chapa (ETB / Telebirr / Local Cards)'],
+                    ['stripe', 'Stripe (Global Credit / Debit Cards)'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={provider === id}
+                    onClick={() => setProvider(id)}
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold ${
+                      provider === id
+                        ? 'border-accent bg-accent/10 text-accent'
+                        : 'border-border bg-canvas text-primary'
+                    }`}
+                  >
+                    <CreditCard className="h-4 w-4 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+
+            <button
+              type="button"
+              onClick={async () => {
+                setCheckoutError(null);
+                setCheckoutNotice(null);
+                const res = await createCheckoutOrder({
+                  book: activeBook,
+                  provider,
+                  userId: authUser?.id,
+                });
+                if (res.error) setCheckoutError(res.error);
+                else {
+                  setCheckoutNotice(res.note);
+                  await reloadCatalog();
+                }
+              }}
+              className="rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-white"
+            >
+              Create Order ({formatPrice(activeBook.price_cents, activeBook.currency)})
+            </button>
+
+            <p className="text-[11px] text-secondary">
+              Full PDFs unlock only after server-verified webhook confirmation (`fulfill_paid_order`)
+              and stream via 15-minute signed Cloudflare R2 URLs. Native iOS/Android distribution
+              must comply with App Store / Play Store IAP rules (`SRS.md §2.4`).
+            </p>
+
+            {checkoutNotice && (
+              <p role="status" className="rounded-lg bg-answered/10 p-3 text-xs text-answered">
+                {checkoutNotice}
+              </p>
+            )}
+            {checkoutError && (
+              <p role="alert" className="rounded-lg bg-danger/10 p-3 text-xs text-danger">
+                {checkoutError}
+              </p>
+            )}
           </div>
         </section>
       );
     }
 
+    const activePdfUrl = activeBook.is_free ? activeBook.pdf_url : (signedSession?.url ?? null);
     const sampleText = activeBook.sample_pages?.[page - 1];
 
     return (
@@ -190,7 +352,16 @@ export function LibraryPage() {
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back to Catalog
           </button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {!activeBook.is_free && (
+              <button
+                type="button"
+                onClick={() => void refreshSignedUrl()}
+                className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Refresh URL
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleBookmarkPage}
@@ -228,8 +399,17 @@ export function LibraryPage() {
           <h2 className="text-xl font-bold">{activeBook.title}</h2>
           <p className="text-xs text-secondary">
             {activeBook.author} · Page {page} of {activeBook.page_count} (auto-synced)
+            {signedSession?.expires_at
+              ? ` · Signed URL expires ${new Date(signedSession.expires_at).toLocaleTimeString()}`
+              : ''}
           </p>
         </header>
+
+        {checkoutError && (
+          <p role="alert" className="rounded-lg bg-danger/10 p-3 text-xs text-danger">
+            {checkoutError}
+          </p>
+        )}
 
         {!activeBook.has_text_layer && (
           <div role="status" className="rounded-lg bg-warning/10 p-3 text-xs text-warning">
@@ -237,10 +417,10 @@ export function LibraryPage() {
           </div>
         )}
 
-        {activeBook.pdf_url ? (
+        {activePdfUrl ? (
           <iframe
             title={activeBook.title}
-            src={`${activeBook.pdf_url}#page=${page}`}
+            src={`${activePdfUrl}#page=${page}${activeBook.is_free ? '' : '&toolbar=0'}`}
             className="h-[68vh] w-full rounded-xl border border-border bg-surface"
           />
         ) : (
@@ -288,17 +468,17 @@ export function LibraryPage() {
           </button>
         </div>
 
-        {/* Save Quote to Notebook (FR-LIB-04) */}
+        {/* Save / Share Quote */}
         {activeBook.has_text_layer && (
           <section className="space-y-2 rounded-xl border border-border bg-surface p-4">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-secondary">
-              Save Quote to Notebook (Page {page})
+              Save or Share Quote (Page {page})
             </h3>
             <textarea
               value={quoteText}
               onChange={(e) => setQuoteText(e.target.value)}
               rows={2}
-              placeholder="Paste or select text from the page above (up to 1,000 chars private)…"
+              placeholder="Paste or select text from the page above…"
               className="w-full rounded-lg border border-border bg-canvas px-3 py-2 text-xs"
             />
             <div className="flex flex-wrap gap-2">
@@ -308,6 +488,13 @@ export function LibraryPage() {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"
               >
                 <NotebookPen className="h-3.5 w-3.5" /> Save to Notebook
+              </button>
+              <button
+                type="button"
+                onClick={() => handleShareQuoteToChat()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 px-3 py-2 text-xs font-semibold text-accent"
+              >
+                <Share2 className="h-3.5 w-3.5" /> Share to Chat
               </button>
               {sampleText && (
                 <button
@@ -341,20 +528,20 @@ export function LibraryPage() {
     );
   }
 
-  // CATALOG VIEW (/library)
+  // CATALOG & ORDERS VIEW (/library)
   return (
     <div className="space-y-5">
       <div>
         <h2 className="text-2xl font-bold tracking-tight">PDF Bookstore &amp; Library</h2>
         <p className="text-xs text-secondary">
-          Free Classics stream cleanly in Phase 1; Paid Bookstore unlocks in Phase 3.
+          Free Classics, Paid Bookstore (Chapa + Stripe dual-rail, 15m R2 signed URLs), and order
+          history.
         </p>
       </div>
 
       {isSampleData && (
         <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
-          Showing public-domain preview books until PDF objects are published in Cloudflare R2 &amp;
-          Supabase (`books`).
+          Showing preview catalog until PDFs and live payment provider keys are connected.
         </div>
       )}
 
@@ -362,7 +549,8 @@ export function LibraryPage() {
         {(
           [
             ['free', 'Free Classics'],
-            ['paid', 'Paid Bookstore (P3)'],
+            ['paid', 'Paid Bookstore'],
+            ['orders', `My Orders (${orders.length})`],
             ['all', 'All'],
           ] as const
         ).map(([id, label]) => (
@@ -379,76 +567,133 @@ export function LibraryPage() {
           </button>
         ))}
 
-        <select
-          aria-label="Filter by category"
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium"
-        >
-          {categories.map((cat) => (
-            <option key={cat} value={cat}>
-              {cat === 'all' ? 'All categories' : cat}
-            </option>
-          ))}
-        </select>
+        {tier !== 'orders' && (
+          <select
+            aria-label="Filter by category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium"
+          >
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat === 'all' ? 'All categories' : cat}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
-      <label className="relative block max-w-md">
-        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-secondary" />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search titles or authors…"
-          className="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-3 text-sm text-primary"
-        />
-      </label>
-
-      {loading ? (
-        <p className="py-8 text-center text-sm text-secondary">Loading catalog…</p>
-      ) : filteredBooks.length === 0 ? (
-        <p className="rounded-xl border border-border bg-surface p-5 text-sm text-secondary">
-          No books matched your filters.
-        </p>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredBooks.map((book) => {
-            const prog = getReadingProgress(book.id);
-            return (
-              <article
-                key={book.id}
-                className="flex flex-col rounded-xl border border-border bg-surface p-4 space-y-2"
+      {tier === 'orders' ? (
+        <section className="space-y-2 rounded-xl border border-border bg-surface p-4">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+            <Receipt className="h-4 w-4 text-accent" /> Order History &amp; Receipts
+          </h3>
+          {orders.length === 0 ? (
+            <p className="py-4 text-xs text-secondary">No bookstore orders yet.</p>
+          ) : (
+            orders.map((ord) => (
+              <div
+                key={ord.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-canvas px-3 py-2.5 text-xs"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-semibold">{ord.book_title}</p>
+                  <p className="text-secondary">
+                    {ord.provider.toUpperCase()} · {ord.created_at.slice(0, 10)} ·{' '}
+                    <code>{ord.id.slice(0, 8)}</code>
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold">{formatPrice(ord.total_cents, ord.currency)}</span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      book.is_free ? 'bg-answered/15 text-answered' : 'bg-warning/15 text-warning'
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                      ord.status === 'paid'
+                        ? 'bg-answered/15 text-answered'
+                        : ord.status === 'refunded'
+                          ? 'bg-danger/15 text-danger'
+                          : 'bg-warning/15 text-warning'
                     }`}
                   >
-                    {book.is_free ? 'Free' : `Paid · ${(book.price_cents / 100).toFixed(2)} ${book.currency}`}
+                    {ord.status}
                   </span>
-                  <span className="text-[11px] text-secondary">{book.category}</span>
                 </div>
-                <h3 className="text-sm font-bold leading-snug">{book.title}</h3>
-                <p className="text-xs text-secondary">{book.author}</p>
-                <p className="line-clamp-2 flex-1 text-xs text-secondary">{book.description}</p>
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-[11px] text-secondary">
-                    {book.page_count}p
-                    {book.is_free && prog.last_read_page > 1 ? ` · p.${prog.last_read_page}` : ''}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/library/${encodeURIComponent(book.id)}`)}
-                    className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+              </div>
+            ))
+          )}
+        </section>
+      ) : (
+        <>
+          <label className="relative block max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-secondary" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search titles or authors…"
+              className="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-3 text-sm text-primary"
+            />
+          </label>
+
+          {loading ? (
+            <p className="py-8 text-center text-sm text-secondary">Loading catalog…</p>
+          ) : filteredBooks.length === 0 ? (
+            <p className="rounded-xl border border-border bg-surface p-5 text-sm text-secondary">
+              No books matched your filters.
+            </p>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredBooks.map((book) => {
+                const prog = getReadingProgress(book.id);
+                const owned = entitlements.has(book.id);
+                return (
+                  <article
+                    key={book.id}
+                    className="flex flex-col rounded-xl border border-border bg-surface p-4 space-y-2"
                   >
-                    {book.is_free ? (prog.last_read_page > 1 ? 'Resume' : 'Read') : 'Preview Info'}
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                    <div className="flex items-start justify-between gap-2">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          book.is_free || owned
+                            ? 'bg-answered/15 text-answered'
+                            : 'bg-warning/15 text-warning'
+                        }`}
+                      >
+                        {book.is_free
+                          ? 'Free'
+                          : owned
+                            ? 'Owned'
+                            : formatPrice(book.price_cents, book.currency)}
+                      </span>
+                      <span className="text-[11px] text-secondary">{book.category}</span>
+                    </div>
+                    <h3 className="text-sm font-bold leading-snug">{book.title}</h3>
+                    <p className="text-xs text-secondary">{book.author}</p>
+                    <p className="line-clamp-2 flex-1 text-xs text-secondary">{book.description}</p>
+                    <div className="flex items-center justify-between pt-2">
+                      <span className="text-[11px] text-secondary">
+                        {book.page_count}p
+                        {(book.is_free || owned) && prog.last_read_page > 1
+                          ? ` · p.${prog.last_read_page}`
+                          : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/library/${encodeURIComponent(book.id)}`)}
+                        className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+                      >
+                        {book.is_free || owned
+                          ? prog.last_read_page > 1
+                            ? 'Resume'
+                            : 'Read'
+                          : 'Preview / Buy'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

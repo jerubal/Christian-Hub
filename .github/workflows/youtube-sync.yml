@@ -1,0 +1,32 @@
+name: YouTube Channel Sync
+
+on:
+  schedule:
+    # Runs every 6 hours (50 channels ~ 240-600 units/day out of 10,000 free quota)
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_YOUTUBE_SYNC == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run quota-guarded YouTube sync
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          YOUTUBE_SYNC_MAX_DAILY_UNITS: '8000'
+        run: npm --workspace=@christian-hub/youtube-sync run build && node workers/youtube-sync/dist/cli.js
