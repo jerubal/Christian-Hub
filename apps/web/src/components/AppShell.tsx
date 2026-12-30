@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
+  Bell,
   BookOpen,
   Headphones,
   Home,
@@ -91,6 +92,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             {t('nav.notebook')}
           </NavLink>
           <NavLink
+            to="/notifications"
+            className={({ isActive }) =>
+              `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+                isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
+              }`
+            }
+          >
+            <Bell className="h-4 w-4" />
+            Notifications
+          </NavLink>
+          <NavLink
             to="/settings"
             className={({ isActive }) =>
               `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
@@ -142,6 +154,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {t('nav.signIn')}
               </NavLink>
             )}
+            <NavLink
+              to="/notifications"
+              aria-label="Notifications"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-canvas"
+            >
+              <Bell className="h-5 w-5" />
+            </NavLink>
             <NavLink
               to="/notebook"
               aria-label={t('nav.notebook')}

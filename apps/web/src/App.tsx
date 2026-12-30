@@ -32,6 +32,9 @@ const OnboardingPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const NotificationsPage = lazy(() =>
+  import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage }))
+);
 const AdminConsolePage = lazy(() =>
   import('./pages/AdminConsolePage').then((m) => ({ default: m.AdminConsolePage }))
 );
@@ -81,6 +84,7 @@ export function App() {
                   <Route path="/community/*" element={<CommunityPage />} />
                   <Route path="/notebook/*" element={<NotebookPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/notifications" element={<NotificationsPage />} />
                   <Route
                     path="/admin/*"
                     element={

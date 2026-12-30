@@ -5,7 +5,7 @@
 
 begin;
 
-select plan(9);
+select plan(12);
 
 -- 1. Every public table must have RLS enabled
 select is(
@@ -65,6 +65,24 @@ select ok(
 select ok(
   not has_function_privilege('anon', 'public.post_chat_message(uuid, text, boolean)', 'EXECUTE'),
   'anon role cannot execute post_chat_message'
+);
+
+-- 10. Private group creation RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.create_private_group(text, text, int)', 'EXECUTE'),
+  'anon role cannot execute create_private_group'
+);
+
+-- 11. Join-by-invite RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.join_room_by_invite(text)', 'EXECUTE'),
+  'anon role cannot execute join_room_by_invite'
+);
+
+-- 12. Card-enabled chat RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.post_chat_message_v2(uuid, text, boolean, public.chat_card_type, jsonb)', 'EXECUTE'),
+  'anon role cannot execute post_chat_message_v2'
 );
 
 select * from finish();

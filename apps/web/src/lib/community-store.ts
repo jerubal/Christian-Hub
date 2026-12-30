@@ -1,4 +1,11 @@
-import type { ChatMessagePublic, ReportReasonCode } from '@christian-hub/shared';
+import {
+  normalizeChatCardPayload,
+  type ChatCardPayload,
+  type ChatCardType,
+  type ChatMessagePublic,
+  type ReportReasonCode,
+} from '@christian-hub/shared';
+import { sha256Hex } from './privacy-crypto';
 import { supabase } from './supabase';
 
 export interface ChatRoomSummary {
@@ -6,7 +13,18 @@ export interface ChatRoomSummary {
   slug: string;
   name: string;
   description: string;
+  type: 'public' | 'private_group';
   is_prayer_room: boolean;
+  owner_id?: string | null;
+}
+
+export interface RoomInviteMeta {
+  id: string;
+  room_id: string;
+  raw_code?: string;
+  code_hash: string;
+  created_at: string;
+  revoked_at: string | null;
 }
 
 export const SAMPLE_PUBLIC_ROOMS: ChatRoomSummary[] = [
@@ -15,6 +33,7 @@ export const SAMPLE_PUBLIC_ROOMS: ChatRoomSummary[] = [
     slug: 'prayer-requests',
     name: 'Prayer Requests',
     description: 'Share prayer needs and stand with others in prayer.',
+    type: 'public',
     is_prayer_room: true,
   },
   {
@@ -22,6 +41,7 @@ export const SAMPLE_PUBLIC_ROOMS: ChatRoomSummary[] = [
     slug: 'bible-study',
     name: 'Bible Study',
     description: 'Discuss chapters, verses, and reading plans together.',
+    type: 'public',
     is_prayer_room: false,
   },
   {
@@ -29,6 +49,7 @@ export const SAMPLE_PUBLIC_ROOMS: ChatRoomSummary[] = [
     slug: 'testimonies',
     name: 'Testimonies',
     description: "Celebrate answered prayers and God's faithfulness.",
+    type: 'public',
     is_prayer_room: false,
   },
   {
@@ -36,9 +57,57 @@ export const SAMPLE_PUBLIC_ROOMS: ChatRoomSummary[] = [
     slug: 'worship-shares',
     name: 'Worship Shares',
     description: 'Share songs, sermons, and worship moments.',
+    type: 'public',
     is_prayer_room: false,
   },
 ];
+
+const LOCAL_GROUPS_KEY = 'chub-demo-private-groups';
+const LOCAL_INVITES_KEY = 'chub-demo-group-invites';
+const LOCAL_LAST_READ_KEY = 'chub-room-last-read';
+
+function readLocalGroups(): ChatRoomSummary[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_GROUPS_KEY);
+    return raw ? (JSON.parse(raw) as ChatRoomSummary[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function readLocalInvites(): RoomInviteMeta[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_INVITES_KEY);
+    return raw ? (JSON.parse(raw) as RoomInviteMeta[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function getRoomLastReadMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(LOCAL_LAST_READ_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function markRoomRead(roomId: string): void {
+  try {
+    const map = getRoomLastReadMap();
+    map[roomId] = new Date().toISOString();
+    localStorage.setItem(LOCAL_LAST_READ_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function computeUnreadCount(roomId: string, latestMsgs: readonly ChatMessagePublic[]): number {
+  const lastRead = getRoomLastReadMap()[roomId];
+  if (!lastRead) return 0;
+  return latestMsgs.filter((m) => m.created_at > lastRead && !m.is_mine).length;
+}
 
 const LOCAL_MSGS_KEY = 'chub-demo-chat-messages';
 const LOCAL_REPORTS_KEY = 'chub-demo-reports';
@@ -116,23 +185,131 @@ export async function loadPublicRooms(): Promise<{
   if (supabase) {
     const { data, error } = await supabase
       .from('chat_rooms')
-      .select('id, slug, name, description, is_prayer_room')
-      .eq('type', 'public')
-      .order('slug', { ascending: true });
+      .select('id, slug, name, description, type, is_prayer_room, owner_id')
+      .order('type', { ascending: true })
+      .order('name', { ascending: true });
     if (!error && (data?.length ?? 0) > 0) {
       return {
         rooms: data!.map((r) => ({
           id: String(r.id),
-          slug: String(r.slug ?? r.id),
+          slug: String(r.slug ?? r.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')),
           name: String(r.name),
           description: String(r.description ?? ''),
+          type: r.type === 'private_group' ? 'private_group' : 'public',
           is_prayer_room: Boolean(r.is_prayer_room),
+          owner_id: r.owner_id ? String(r.owner_id) : null,
         })),
         isSampleData: false,
       };
     }
   }
-  return { rooms: SAMPLE_PUBLIC_ROOMS, isSampleData: true };
+  return { rooms: [...SAMPLE_PUBLIC_ROOMS, ...readLocalGroups()], isSampleData: true };
+}
+
+export async function createPrivateGroup(input: {
+  name: string;
+  description: string;
+  userId?: string | null;
+}): Promise<{ room: ChatRoomSummary | null; error: string | null }> {
+  const cleanName = input.name.trim();
+  if (cleanName.length < 2) return { room: null, error: 'Group name must be at least 2 characters.' };
+
+  if (supabase && input.userId) {
+    const { data, error } = await supabase.rpc('create_private_group', {
+      p_name: cleanName,
+      p_description: input.description.trim(),
+      p_max_members: 200,
+    });
+    if (error || !data) return { room: null, error: error?.message ?? 'Unable to create group.' };
+    const r = data as Record<string, unknown>;
+    return {
+      room: {
+        id: String(r.id),
+        slug: cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        name: String(r.name),
+        description: String(r.description ?? ''),
+        type: 'private_group',
+        is_prayer_room: false,
+        owner_id: input.userId,
+      },
+      error: null,
+    };
+  }
+
+  const room: ChatRoomSummary = {
+    id: `group-${crypto.randomUUID()}`,
+    slug: cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    name: cleanName,
+    description: input.description.trim(),
+    type: 'private_group',
+    is_prayer_room: false,
+    owner_id: input.userId ?? 'demo-member',
+  };
+  localStorage.setItem(LOCAL_GROUPS_KEY, JSON.stringify([...readLocalGroups(), room]));
+  return { room, error: null };
+}
+
+export async function generateGroupInviteCode(roomId: string): Promise<{
+  code: string | null;
+  inviteId: string | null;
+  error: string | null;
+}> {
+  const bytes = crypto.getRandomValues(new Uint8Array(9));
+  const rawCode = Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
+  const hash = await sha256Hex(rawCode);
+
+  if (supabase && /^[0-9a-f-]{36}$/i.test(roomId)) {
+    const { data, error } = await supabase.rpc('create_room_invite', {
+      p_room_id: roomId,
+      p_code_hash: hash,
+      p_max_uses: 25,
+    });
+    if (error) return { code: null, inviteId: null, error: error.message };
+    return { code: rawCode, inviteId: String(data), error: null };
+  }
+
+  const invite: RoomInviteMeta = {
+    id: crypto.randomUUID(),
+    room_id: roomId,
+    code_hash: hash,
+    created_at: new Date().toISOString(),
+    revoked_at: null,
+  };
+  localStorage.setItem(LOCAL_INVITES_KEY, JSON.stringify([invite, ...readLocalInvites()]));
+  return { code: rawCode, inviteId: invite.id, error: null };
+}
+
+export async function joinGroupByCode(rawCode: string): Promise<{
+  roomId: string | null;
+  error: string | null;
+}> {
+  const clean = rawCode.trim().toUpperCase();
+  if (clean.length < 8) return { roomId: null, error: 'Enter a valid invite code.' };
+  const hash = await sha256Hex(clean);
+
+  if (supabase) {
+    const { data, error } = await supabase.rpc('join_room_by_invite', { p_code_hash: hash });
+    if (error) return { roomId: null, error: error.message };
+    return { roomId: String(data), error: null };
+  }
+
+  const match = readLocalInvites().find((inv) => inv.code_hash === hash && !inv.revoked_at);
+  if (!match) return { roomId: null, error: 'Invite code not found or revoked.' };
+  return { roomId: match.room_id, error: null };
+}
+
+export async function revokeGroupInvite(inviteId: string): Promise<void> {
+  if (supabase && /^[0-9a-f-]{36}$/i.test(inviteId)) {
+    await supabase.rpc('revoke_room_invite', { p_invite_id: inviteId });
+    return;
+  }
+  const updated = readLocalInvites().map((inv) =>
+    inv.id === inviteId ? { ...inv, revoked_at: new Date().toISOString() } : inv
+  );
+  localStorage.setItem(LOCAL_INVITES_KEY, JSON.stringify(updated));
 }
 
 /**
@@ -161,15 +338,25 @@ export async function postRoomMessage(input: {
   roomId: string;
   body: string;
   isAnonymous: boolean;
+  cardType?: ChatCardType | null;
+  cardPayload?: ChatCardPayload | null;
   userId?: string | null;
   displayName?: string;
 }): Promise<{ message: ChatMessagePublic | null; error: string | null }> {
+  let finalCardPayload: Record<string, unknown> | null = null;
+  if (input.cardType && input.cardPayload) {
+    const check = normalizeChatCardPayload(input.cardType, input.cardPayload);
+    if (!check.valid) return { message: null, error: check.error ?? 'Invalid card payload.' };
+    finalCardPayload = check.normalized as unknown as Record<string, unknown>;
+  }
+
   if (supabase && input.userId && /^[0-9a-f-]{36}$/i.test(input.roomId)) {
-    // Uses SECURITY DEFINER RPC (0003) so direct chat_messages privileges stay revoked
-    const { data: safeRow, error } = await supabase.rpc('post_chat_message', {
+    const { data: safeRow, error } = await supabase.rpc('post_chat_message_v2', {
       p_room_id: input.roomId,
       p_body: input.body,
       p_is_anonymous: input.isAnonymous,
+      p_card_type: input.cardType ?? null,
+      p_card_payload: finalCardPayload,
     });
 
     if (error || !safeRow) {
@@ -195,8 +382,8 @@ export async function postRoomMessage(input: {
     is_anonymous: input.isAnonymous,
     is_mine: true,
     body: input.body,
-    card_type: null,
-    card_payload: null,
+    card_type: input.cardType ?? null,
+    card_payload: finalCardPayload,
     prayer_count: 0,
     has_prayed: false,
     edited_at: null,

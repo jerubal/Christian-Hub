@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Bookmark,
+  CalendarCheck,
   ChevronLeft,
   ChevronRight,
+  Columns2,
   Copy,
+  Flame,
   Highlighter,
   NotebookPen,
   Search,
@@ -13,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CURATED_READING_PLANS,
   HIGHLIGHT_COLORS,
   NEW_TESTAMENT_BOOKS,
   OLD_TESTAMENT_BOOKS,
@@ -39,6 +43,12 @@ import {
   toggleHighlightTag,
 } from '../lib/bible-store';
 import type { LocalBibleTag, LocalBookmark, LocalHighlight } from '../lib/db';
+import {
+  enrollInPlan,
+  loadAllPlanProgress,
+  togglePlanDayComplete,
+  type LocalPlanProgress,
+} from '../lib/plans-store';
 
 const COLOR_SWATCH: Readonly<Record<HighlightColor, string>> = {
   yellow: 'bg-yellow-300/45 border-yellow-500/60',
@@ -56,7 +66,7 @@ const COLOR_DOT: Readonly<Record<HighlightColor, string>> = {
   purple: 'bg-purple-500',
 };
 
-type BibleTab = 'read' | 'search' | 'saved';
+type BibleTab = 'read' | 'search' | 'saved' | 'plans';
 
 export function BiblePage() {
   const { authUser, preferences } = useAuth();
@@ -82,8 +92,14 @@ export function BiblePage() {
   const [fontScale, setFontScale] = useState(100);
 
   const [bundle, setBundle] = useState<BibleBundle | null>(null);
+  const [parallelEnabled, setParallelEnabled] = useState(false);
+  const [parallelBundle, setParallelBundle] = useState<BibleBundle | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Reading Plans state (FR-BIB-06)
+  const [planProgressMap, setPlanProgressMap] = useState<Record<string, LocalPlanProgress>>({});
+  const [graceFreeze, setGraceFreeze] = useState(true);
 
   const [selectedVerse, setSelectedVerse] = useState<number | null>(null);
   const [highlights, setHighlights] = useState<LocalHighlight[]>([]);
@@ -123,6 +139,22 @@ export function BiblePage() {
   useEffect(() => {
     void reloadStudyData();
   }, [reloadStudyData]);
+
+  useEffect(() => {
+    void loadAllPlanProgress(authUser?.id).then(setPlanProgressMap);
+  }, [authUser?.id]);
+
+  const parallelCode = translation === 'WEB' ? 'KJV' : 'WEB';
+  useEffect(() => {
+    if (!parallelEnabled) return;
+    let active = true;
+    void loadBibleBundle(parallelCode).then((loaded) => {
+      if (active) setParallelBundle(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, [parallelEnabled, parallelCode]);
 
   useEffect(() => {
     let active = true;
@@ -183,6 +215,10 @@ export function BiblePage() {
   const verses = useMemo(() => {
     return bundle?.books[book]?.[String(chapter)] ?? [];
   }, [bundle, book, chapter]);
+
+  const parallelVerses = useMemo(() => {
+    return parallelBundle?.books[book]?.[String(chapter)] ?? [];
+  }, [parallelBundle, book, chapter]);
 
   const highlightByOsis = useMemo(() => {
     const map = new Map<string, LocalHighlight>();
@@ -371,12 +407,13 @@ export function BiblePage() {
         </div>
       </div>
 
-      <div role="tablist" aria-label="Bible tools" className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface p-1">
+      <div role="tablist" aria-label="Bible tools" className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-surface p-1">
         {(
           [
             ['read', 'Read'],
             ['search', 'Search'],
             ['saved', `Saved (${highlights.length + bookmarks.length})`],
+            ['plans', 'Plans'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -460,6 +497,18 @@ export function BiblePage() {
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                aria-pressed={parallelEnabled}
+                onClick={() => setParallelEnabled((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-semibold ${
+                  parallelEnabled
+                    ? 'border-accent bg-accent text-white'
+                    : 'border-border bg-canvas text-primary hover:bg-surface'
+                }`}
+              >
+                <Columns2 className="h-3.5 w-3.5" /> Parallel ({parallelCode})
+              </button>
+              <button
+                type="button"
                 aria-label="Previous chapter"
                 onClick={() => stepChapter(-1)}
                 className="flex h-10 w-10 items-center justify-center rounded-lg border border-border hover:bg-canvas"
@@ -486,7 +535,7 @@ export function BiblePage() {
               <span className="text-xs font-medium text-secondary">({translation})</span>
             </h3>
 
-            <div className="space-y-2 max-w-[70ch]">
+            <div className={parallelEnabled ? 'space-y-3' : 'space-y-2 max-w-[70ch]'}>
               {verses.map((text, idx) => {
                 if (!text) return null;
                 const verseNum = idx + 1;
@@ -495,6 +544,7 @@ export function BiblePage() {
                 const isSelected = selectedVerse === verseNum;
                 const isBookmarked = bookmarkSet.has(osis);
                 const assignedTags = hl ? highlightTagMap.get(hl.id) ?? [] : [];
+                const secondText = parallelEnabled ? parallelVerses[idx] : null;
 
                 return (
                   <button
@@ -506,15 +556,27 @@ export function BiblePage() {
                       hl ? COLOR_SWATCH[hl.color] : 'hover:bg-canvas'
                     } ${isSelected ? 'ring-2 ring-accent' : ''}`}
                   >
-                    <sup className="mr-1.5 font-sans text-[0.65em] font-semibold text-accent">
-                      {verseNum}
-                    </sup>
-                    <span>{text}</span>
-                    {isBookmarked && (
-                      <Bookmark className="ml-1.5 inline h-3.5 w-3.5 fill-accent text-accent" aria-label="Bookmarked" />
-                    )}
+                    <div className={parallelEnabled ? 'grid gap-2 md:grid-cols-2' : ''}>
+                      <div>
+                        <sup className="mr-1.5 font-sans text-[0.65em] font-semibold text-accent">
+                          {verseNum}
+                        </sup>
+                        <span>{text}</span>
+                        {isBookmarked && (
+                          <Bookmark className="ml-1.5 inline h-3.5 w-3.5 fill-accent text-accent" aria-label="Bookmarked" />
+                        )}
+                      </div>
+                      {parallelEnabled && (
+                        <div className="border-t border-border/60 pt-1 text-secondary md:border-l md:border-t-0 md:pl-3 md:pt-0">
+                          <span className="mr-1 font-sans text-[0.65em] font-semibold uppercase text-accent">
+                            {parallelCode}
+                          </span>
+                          <span>{secondText ?? '—'}</span>
+                        </div>
+                      )}
+                    </div>
                     {assignedTags.length > 0 && (
-                      <span className="ml-2 inline-flex flex-wrap gap-1 align-middle font-sans">
+                      <span className="mt-1 inline-flex flex-wrap gap-1 align-middle font-sans">
                         {assignedTags.map((tid) => {
                           const tagName = tags.find((t) => t.id === tid)?.name;
                           return tagName ? (
@@ -653,6 +715,21 @@ export function BiblePage() {
                   className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"
                 >
                   <NotebookPen className="h-3.5 w-3.5" /> Save to Notebook
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const params = new URLSearchParams({
+                      card: 'bible_verse',
+                      title: `${formatOsisDisplay(activeOsis)} (${translation})`,
+                      excerpt: activeText,
+                      url: `/bible/${translation}/${activeOsis}`,
+                    });
+                    navigate(`/community?${params.toString()}`);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg border border-accent/40 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/10"
+                >
+                  Share to Chat
                 </button>
               </div>
             </section>
@@ -851,6 +928,128 @@ export function BiblePage() {
               </div>
             )}
           </section>
+        </div>
+      )}
+      {/* READING PLANS TAB (FR-BIB-06) */}
+      {!loading && !loadError && tab === 'plans' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface p-3 text-xs">
+            <span className="text-secondary">
+              Streak timezone: <strong className="text-primary">{preferences?.timezone ?? 'UTC'}</strong>
+            </span>
+            <label className="flex items-center gap-2 text-secondary">
+              <input
+                type="checkbox"
+                checked={graceFreeze}
+                onChange={(e) => setGraceFreeze(e.target.checked)}
+                className="h-4 w-4 accent-accent"
+              />
+              24-hour grace freeze
+            </label>
+          </div>
+
+          {CURATED_READING_PLANS.map((plan) => {
+            const prog = planProgressMap[plan.id];
+            const enrolled = Boolean(prog);
+            const completedCount = prog?.completed_days.length ?? 0;
+            const pct = Math.round((completedCount / plan.duration_days) * 100);
+
+            return (
+              <section key={plan.id} className="space-y-3 rounded-xl border border-border bg-surface p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <h3 className="text-base font-bold">{plan.title}</h3>
+                    <p className="text-xs text-secondary">{plan.description}</p>
+                  </div>
+                  {!enrolled ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const created = await enrollInPlan(plan.id, authUser?.id);
+                        setPlanProgressMap((prev) => ({ ...prev, [plan.id]: created }));
+                        showToast(`Enrolled in ${plan.title}`);
+                      }}
+                      className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Enroll
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs font-semibold">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2.5 py-1 text-warning">
+                        <Flame className="h-3.5 w-3.5" /> {prog?.current_streak ?? 0} day streak
+                      </span>
+                      <span className="text-secondary">{pct}%</span>
+                    </div>
+                  )}
+                </div>
+
+                {enrolled && (
+                  <>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas">
+                      <div className="h-full bg-answered transition-all" style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="space-y-2">
+                      {plan.days.map((day) => {
+                        const done = prog?.completed_days.includes(day.day) ?? false;
+                        return (
+                          <div
+                            key={day.day}
+                            className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                              done ? 'border-answered/40 bg-answered/10' : 'border-border bg-canvas'
+                            }`}
+                          >
+                            <div className="space-y-0.5">
+                              <p className="font-semibold">
+                                Day {day.day}: {day.title}
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {day.osis_ranges.map((osis) => (
+                                  <button
+                                    key={osis}
+                                    type="button"
+                                    onClick={() => {
+                                      const parsed = parseOsisRange(osis);
+                                      if (parsed) jumpTo(parsed.start.book, parsed.start.chapter, parsed.start.verse);
+                                    }}
+                                    className="text-accent underline"
+                                  >
+                                    {formatOsisDisplay(osis)}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              aria-pressed={done}
+                              onClick={async () => {
+                                const res = await togglePlanDayComplete({
+                                  planId: plan.id,
+                                  dayNumber: day.day,
+                                  timezone: preferences?.timezone ?? 'UTC',
+                                  graceEnabled: graceFreeze,
+                                  userId: authUser?.id,
+                                });
+                                setPlanProgressMap((prev) => ({ ...prev, [plan.id]: res.progress }));
+                                if (res.usedGrace) showToast('Streak preserved using 24-hour grace freeze!');
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold ${
+                                done
+                                  ? 'bg-answered text-white'
+                                  : 'border border-border bg-surface text-primary hover:bg-canvas'
+                              }`}
+                            >
+                              <CalendarCheck className="h-3.5 w-3.5" />
+                              {done ? 'Done' : 'Complete'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

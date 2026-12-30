@@ -110,6 +110,7 @@ export async function updateNoteLocal(
     template?: NoteTemplate;
     title?: string;
     content_text?: string;
+    is_encrypted?: boolean;
     prayer_status?: PrayerStatus | null;
   }
 ): Promise<NoteEntity> {
@@ -127,6 +128,7 @@ export async function updateNoteLocal(
     template: nextTemplate,
     title: (patch.title ?? existing.title).slice(0, 200),
     content_text: patch.content_text ?? existing.content_text,
+    is_encrypted: patch.is_encrypted ?? existing.is_encrypted,
     prayer_status: nextPrayerStatus,
     answered_at: nextAnsweredAt,
     updated_at: now,
@@ -226,13 +228,16 @@ export interface SyncReport {
 }
 
 function fromSupabaseNote(row: Record<string, unknown>): NoteEntity {
-  const contentObj = (row.content ?? {}) as { text?: string };
+  const contentObj = (row.content ?? {}) as { text?: string; payload?: string };
+  const isEncrypted = Boolean(row.is_encrypted);
   return {
     id: String(row.id),
     template: (row.template as NoteTemplate) ?? 'free',
     title: String(row.title ?? ''),
-    content_text: String(row.content_text ?? contentObj.text ?? ''),
-    is_encrypted: Boolean(row.is_encrypted),
+    content_text: isEncrypted
+      ? String(contentObj.payload ?? '')
+      : String(row.content_text ?? contentObj.text ?? ''),
+    is_encrypted: isEncrypted,
     prayer_status: (row.prayer_status as PrayerStatus | null) ?? null,
     answered_at: row.answered_at ? String(row.answered_at) : null,
     version: Number(row.version ?? 1),
@@ -288,14 +293,17 @@ export async function syncNotesWithSupabase(userId: string): Promise<SyncReport>
       }
 
       if (!remoteRow) {
+        const remoteContent = localNote.is_encrypted
+          ? { format: 'e2ee', payload: localNote.content_text }
+          : { format: 'plain', text: localNote.content_text };
         const { error: insErr } = await supabase.from('notes').insert({
           id: localNote.id,
           owner_id: userId,
           template: localNote.template,
           title: localNote.title,
-          content: { format: 'plain', text: localNote.content_text },
-          content_text: localNote.content_text,
-          is_encrypted: false,
+          content: remoteContent,
+          content_text: localNote.is_encrypted ? null : localNote.content_text,
+          is_encrypted: localNote.is_encrypted,
           prayer_status: localNote.prayer_status,
           answered_at: localNote.answered_at,
           version: 1,
@@ -321,13 +329,17 @@ export async function syncNotesWithSupabase(userId: string): Promise<SyncReport>
       }
 
       if (resolution.strategy === 'apply_local') {
+        const remoteContent = localNote.is_encrypted
+          ? { format: 'e2ee', payload: localNote.content_text }
+          : { format: 'plain', text: localNote.content_text };
         const { data: updatedRow, error: updErr } = await supabase
           .from('notes')
           .update({
             template: localNote.template,
             title: localNote.title,
-            content: { format: 'plain', text: localNote.content_text },
-            content_text: localNote.content_text,
+            content: remoteContent,
+            content_text: localNote.is_encrypted ? null : localNote.content_text,
+            is_encrypted: localNote.is_encrypted,
             prayer_status: localNote.prayer_status,
             answered_at: localNote.answered_at,
             version: resolution.nextVersion,
@@ -364,14 +376,17 @@ export async function syncNotesWithSupabase(userId: string): Promise<SyncReport>
         updated_at: now,
         deleted_at: null,
       };
+      const copyContent = conflictNote.is_encrypted
+        ? { format: 'e2ee', payload: conflictNote.content_text }
+        : { format: 'plain', text: conflictNote.content_text };
       const { error: copyErr } = await supabase.from('notes').insert({
         id: conflictNote.id,
         owner_id: userId,
         template: conflictNote.template,
         title: conflictNote.title,
-        content: { format: 'plain', text: conflictNote.content_text },
-        content_text: conflictNote.content_text,
-        is_encrypted: false,
+        content: copyContent,
+        content_text: conflictNote.is_encrypted ? null : conflictNote.content_text,
+        is_encrypted: conflictNote.is_encrypted,
         prayer_status: conflictNote.prayer_status,
         answered_at: conflictNote.answered_at,
         version: 1,

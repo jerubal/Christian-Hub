@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
+  AtSign,
+  ExternalLink,
   Flag,
   Heart,
+  KeyRound,
+  Lock,
   Pencil,
+  Plus,
   Send,
+  Share2,
   Shield,
   Trash2,
   X,
@@ -15,27 +22,51 @@ import {
   canEditMessage,
   checkChatContent,
   checkSlidingWindowRateLimit,
+  normalizeChatCardPayload,
+  type ChatCardPayload,
+  type ChatCardType,
   type ChatMessagePublic,
   type ReportReasonCode,
 } from '@christian-hub/shared';
 import { useAuth } from '../context/AuthContext';
 import {
+  computeUnreadCount,
+  createPrivateGroup,
   deleteRoomMessage,
   editRoomMessage,
+  generateGroupInviteCode,
+  joinGroupByCode,
   loadPublicRooms,
   loadRoomMessages,
+  markRoomRead,
   postRoomMessage,
+  revokeGroupInvite,
   submitMessageReport,
   togglePrayerAction,
   type ChatRoomSummary,
 } from '../lib/community-store';
 import { supabase } from '../lib/supabase';
 
+function renderMessageWithMentions(body: string) {
+  const parts = body.split(/(@[A-Za-z0-9_.-]{2,32})/g);
+  return parts.map((part, i) =>
+    part.startsWith('@') ? (
+      <span key={i} className="rounded bg-accent/15 px-1 font-semibold text-accent">
+        {part}
+      </span>
+    ) : (
+      <span key={i}>{part}</span>
+    )
+  );
+}
+
 export function CommunityPage() {
   const { authUser, profile, role } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isModOrAdmin = role === 'moderator' || role === 'admin';
 
   const [rooms, setRooms] = useState<ChatRoomSummary[]>([]);
+  const [unreadByRoom, setUnreadByRoom] = useState<Record<string, number>>({});
   const [isSampleData, setIsSampleData] = useState(false);
   const [activeRoomId, setActiveRoomId] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessagePublic[]>([]);
@@ -48,46 +79,88 @@ export function CommunityPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Private fellowship groups (FR-CHT-02)
+  const [groupFormOpen, setGroupFormOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupDesc, setNewGroupDesc] = useState('');
+  const [joinCode, setJoinCode] = useState('');
+  const [generatedInvite, setGeneratedInvite] = useState<{ code: string; id: string } | null>(null);
+
+  // Interactive share card state (FR-INT-03)
+  const [pendingCard, setPendingCard] = useState<{
+    type: ChatCardType;
+    payload: ChatCardPayload;
+  } | null>(null);
+  const [cardPickerOpen, setCardPickerOpen] = useState(false);
+  const [cardTypeInput, setCardTypeInput] = useState<ChatCardType>('bible_verse');
+  const [cardTitle, setCardTitle] = useState('');
+  const [cardExcerpt, setCardExcerpt] = useState('');
+  const [cardUrl, setCardUrl] = useState('/bible/WEB/JHN.3.16');
+  const [cardIsPaid, setCardIsPaid] = useState(false);
+
   // Report modal state
   const [reportingMsg, setReportingMsg] = useState<ChatMessagePublic | null>(null);
   const [reportReason, setReportReason] = useState<ReportReasonCode>('inappropriate');
   const [reportNotes, setReportNotes] = useState('');
 
-  // Sliding-window client rate limits (mirrored server-side in API)
   const msgTimestampsRef = useRef<number[]>([]);
   const anonTimestampsRef = useRef<number[]>([]);
 
-  useEffect(() => {
-    let active = true;
-    void loadPublicRooms().then((res) => {
-      if (!active) return;
-      setRooms(res.rooms);
-      setIsSampleData(res.isSampleData);
-      if (res.rooms[0]) setActiveRoomId(res.rooms[0].id);
-      setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
+  const reloadRooms = useCallback(async (selectId?: string) => {
+    const res = await loadPublicRooms();
+    setRooms(res.rooms);
+    setIsSampleData(res.isSampleData);
+    setActiveRoomId((cur) => selectId || cur || res.rooms[0]?.id || '');
+    setLoading(false);
   }, []);
+
+  useEffect(() => {
+    void reloadRooms();
+  }, [reloadRooms]);
+
+  // Accept incoming ?card=... share requests cleanly
+  useEffect(() => {
+    const cardParam = searchParams.get('card') as ChatCardType | null;
+    if (!cardParam) return;
+    const url = searchParams.get('url') ?? '/';
+    const title = searchParams.get('title') ?? 'Shared Item';
+    const excerpt = searchParams.get('excerpt') ?? undefined;
+    const isPaid = searchParams.get('paid') === '1';
+    const check = normalizeChatCardPayload(cardParam, {
+      title,
+      excerpt,
+      target_url: url,
+      is_paid_book: isPaid,
+    });
+    if (check.valid) {
+      setPendingCard({ type: cardParam, payload: check.normalized });
+    }
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const refreshMessages = useCallback(async (roomId: string) => {
     if (!roomId) return;
     const rows = await loadRoomMessages(roomId);
     setMessages(rows);
+    markRoomRead(roomId);
+    setUnreadByRoom((prev) => ({ ...prev, [roomId]: 0 }));
   }, []);
 
   useEffect(() => {
     if (!activeRoomId) return;
     void refreshMessages(activeRoomId);
 
-    // Subscribe to Supabase Realtime Broadcast channel (ADR-0004 — never postgres_changes)
     if (!supabase || !/^[0-9a-f-]{36}$/i.test(activeRoomId)) return;
     const channel = supabase
       .channel(`room:${activeRoomId}`)
       .on('broadcast', { event: 'message.created' }, ({ payload }) => {
         const incoming = payload as ChatMessagePublic;
-        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === incoming.id)) return prev;
+          const next = [...prev, incoming];
+          markRoomRead(activeRoomId);
+          return next;
+        });
       })
       .on('broadcast', { event: 'message.updated' }, ({ payload }) => {
         const upd = payload as { id: string; body: string; edited_at: string };
@@ -112,7 +185,51 @@ export function CommunityPage() {
     };
   }, [activeRoomId, refreshMessages]);
 
+  // Compute unread badges for non-active rooms on initial load
+  useEffect(() => {
+    if (rooms.length === 0) return;
+    void Promise.all(
+      rooms.map(async (r) => {
+        if (r.id === activeRoomId) return [r.id, 0] as const;
+        const rows = await loadRoomMessages(r.id, 20);
+        return [r.id, computeUnreadCount(r.id, rows)] as const;
+      })
+    ).then((pairs) => {
+      setUnreadByRoom(Object.fromEntries(pairs));
+    });
+  }, [rooms, activeRoomId]);
+
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
+
+  // Non-anonymous visible participants for @mention helper chips (FR-CHT-06)
+  const mentionableHandles = useMemo(() => {
+    const names = new Set<string>();
+    for (const m of messages) {
+      if (!m.is_anonymous && m.author_display && m.author_display !== 'Anonymous') {
+        names.add(m.author_display.replace(/\s+/g, '_'));
+      }
+    }
+    return Array.from(names).slice(0, 6);
+  }, [messages]);
+
+  const handleAttachCard = () => {
+    setError(null);
+    const check = normalizeChatCardPayload(cardTypeInput, {
+      title: cardTitle || 'Shared Scripture',
+      excerpt: cardExcerpt || undefined,
+      target_url: cardUrl.trim(),
+      is_paid_book: cardIsPaid,
+    });
+    if (!check.valid) {
+      setError(check.error ?? 'Invalid card.');
+      return;
+    }
+    setPendingCard({ type: cardTypeInput, payload: check.normalized });
+    setCardPickerOpen(false);
+    if (check.normalized.truncated) {
+      setNotice('Paid book quote capped at 500 characters per publisher copyright policy.');
+    }
+  };
 
   const handleSend = async (e: FormEvent) => {
     e.preventDefault();
@@ -121,10 +238,11 @@ export function CommunityPage() {
     if (!activeRoom) return;
 
     const modCheck = checkChatContent(body, { maskProfanity: true });
-    if (!modCheck.cleanedText) {
-      setError('Please write a message before sending.');
+    if (!modCheck.cleanedText && !pendingCard) {
+      setError('Please write a message or attach a card before sending.');
       return;
     }
+    const finalBody = modCheck.cleanedText || `Shared ${pendingCard?.payload.title ?? 'a card'}`;
     if (modCheck.flaggedSpam) {
       setError(`Message blocked: ${modCheck.reasons.join(', ')}.`);
       return;
@@ -160,8 +278,10 @@ export function CommunityPage() {
 
     const res = await postRoomMessage({
       roomId: activeRoom.id,
-      body: modCheck.cleanedText,
+      body: finalBody,
       isAnonymous: anonActive,
+      cardType: pendingCard?.type ?? null,
+      cardPayload: pendingCard?.payload ?? null,
       userId: authUser?.id,
       displayName: profile?.display_name ?? 'Member (Preview)',
     });
@@ -176,6 +296,8 @@ export function CommunityPage() {
       );
     }
     setBody('');
+    setPendingCard(null);
+    markRoomRead(activeRoom.id);
     if (modCheck.flaggedProfanity) {
       setNotice('Note: harsh language was masked before posting.');
     }
@@ -213,18 +335,101 @@ export function CommunityPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">Community Fellowship</h2>
-        <p className="text-xs text-secondary">
-          Realtime Broadcast channels · Anonymous identities masked via{' '}
-          <code>chat_messages_public</code>
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Community Fellowship</h2>
+          <p className="text-xs text-secondary">
+            Broadcast rooms, private fellowship groups, `@mentions`, and interactive study cards.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setGroupFormOpen((v) => !v)}
+          className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"
+        >
+          <Plus className="h-3.5 w-3.5" /> Private Group / Join
+        </button>
       </div>
 
       {isSampleData && (
         <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
           Local preview mode active — connect Supabase to sync live Broadcast messages across users.
         </div>
+      )}
+
+      {/* Private fellowship group create/join drawer (FR-CHT-02) */}
+      {groupFormOpen && (
+        <section className="grid gap-4 rounded-xl border border-accent/40 bg-surface p-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+              <Lock className="h-4 w-4 text-accent" /> Create Invite-Only Group
+            </h3>
+            <input
+              type="text"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder="e.g. Campus Fellowship"
+              maxLength={80}
+              className="w-full rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs"
+            />
+            <input
+              type="text"
+              value={newGroupDesc}
+              onChange={(e) => setNewGroupDesc(e.target.value)}
+              placeholder="Short description (optional)"
+              className="w-full rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await createPrivateGroup({
+                  name: newGroupName,
+                  description: newGroupDesc,
+                  userId: authUser?.id,
+                });
+                if (res.error) setError(res.error);
+                else if (res.room) {
+                  setNewGroupName('');
+                  setNewGroupDesc('');
+                  setGroupFormOpen(false);
+                  setNotice(`Created private group "${res.room.name}".`);
+                  await reloadRooms(res.room.id);
+                }
+              }}
+              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Create Group
+            </button>
+          </div>
+          <div className="space-y-2">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+              <KeyRound className="h-4 w-4 text-accent" /> Join via Invite Code
+            </h3>
+            <input
+              type="text"
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value)}
+              placeholder="Paste invite code…"
+              className="w-full rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs uppercase"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await joinGroupByCode(joinCode);
+                if (res.error) setError(res.error);
+                else if (res.roomId) {
+                  setJoinCode('');
+                  setGroupFormOpen(false);
+                  setNotice('Joined private fellowship group.');
+                  await reloadRooms(res.roomId);
+                }
+              }}
+              className="rounded-lg border border-accent px-3 py-1.5 text-xs font-semibold text-accent"
+            >
+              Join Group
+            </button>
+          </div>
+        </section>
       )}
 
       {notice && (
@@ -237,32 +442,91 @@ export function CommunityPage() {
         <p className="py-8 text-center text-sm text-secondary">Loading rooms…</p>
       ) : (
         <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
-          {/* Room Picker */}
+          {/* Rooms Sidebar */}
           <aside className="space-y-1.5 rounded-xl border border-border bg-surface p-3 lg:col-span-3">
-            {rooms.map((room) => (
-              <button
-                key={room.id}
-                type="button"
-                onClick={() => setActiveRoomId(room.id)}
-                className={`block w-full rounded-lg px-3 py-2 text-left ${
-                  activeRoomId === room.id
-                    ? 'bg-accent/10 text-accent'
-                    : 'text-secondary hover:bg-canvas hover:text-primary'
-                }`}
-              >
-                <p className="text-sm font-semibold">#{room.slug}</p>
-                <p className="line-clamp-1 text-[11px]">{room.description}</p>
-              </button>
-            ))}
+            {rooms.map((room) => {
+              const unread = unreadByRoom[room.id] ?? 0;
+              return (
+                <button
+                  key={room.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveRoomId(room.id);
+                    setGeneratedInvite(null);
+                  }}
+                  className={`flex w-full items-start justify-between gap-2 rounded-lg px-3 py-2 text-left ${
+                    activeRoomId === room.id
+                      ? 'bg-accent/10 text-accent'
+                      : 'text-secondary hover:bg-canvas hover:text-primary'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1 truncate text-sm font-semibold">
+                      {room.type === 'private_group' && <Lock className="h-3 w-3 shrink-0" />}
+                      <span>{room.type === 'public' ? `#${room.slug}` : room.name}</span>
+                    </p>
+                    <p className="line-clamp-1 text-[11px]">{room.description}</p>
+                  </div>
+                  {unread > 0 && (
+                    <span className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      {unread}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </aside>
 
           {/* Messages & Composer */}
           <section className="flex flex-col rounded-xl border border-border bg-surface lg:col-span-9">
             {activeRoom && (
-              <header className="border-b border-border px-4 py-3">
-                <h3 className="text-base font-bold">#{activeRoom.slug}</h3>
-                <p className="text-xs text-secondary">{activeRoom.description}</p>
+              <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-base font-bold">
+                    {activeRoom.type === 'private_group' && <Lock className="h-4 w-4 text-accent" />}
+                    {activeRoom.type === 'public' ? `#${activeRoom.slug}` : activeRoom.name}
+                  </h3>
+                  <p className="text-xs text-secondary">{activeRoom.description}</p>
+                </div>
+
+                {activeRoom.type === 'private_group' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await generateGroupInviteCode(activeRoom.id);
+                      if (res.error) setError(res.error);
+                      else if (res.code && res.inviteId) {
+                        setGeneratedInvite({ code: res.code, id: res.inviteId });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-canvas"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" /> New Invite Code
+                  </button>
+                )}
               </header>
+            )}
+
+            {generatedInvite && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-accent/5 px-4 py-2 text-xs">
+                <span>
+                  One-time invite code (stored SHA-256 hashed):{' '}
+                  <code className="rounded bg-surface px-2 py-0.5 font-bold text-accent">
+                    {generatedInvite.code}
+                  </code>
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await revokeGroupInvite(generatedInvite.id);
+                    setGeneratedInvite(null);
+                    setNotice('Invite code revoked.');
+                  }}
+                  className="text-danger underline"
+                >
+                  Revoke
+                </button>
+              </div>
             )}
 
             <div className="max-h-[420px] min-h-[260px] space-y-3 overflow-y-auto p-4">
@@ -274,6 +538,7 @@ export function CommunityPage() {
                 messages.map((msg) => {
                   const editable = canEditMessage(msg.created_at, msg.is_mine);
                   const canDelete = msg.is_mine || isModOrAdmin;
+                  const card = msg.card_payload as ChatCardPayload | null;
                   return (
                     <article
                       key={msg.id}
@@ -365,7 +630,26 @@ export function CommunityPage() {
                           </div>
                         </div>
                       ) : (
-                        <p className="whitespace-pre-wrap text-sm leading-relaxed">{msg.body}</p>
+                        <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                          {renderMessageWithMentions(msg.body)}
+                        </p>
+                      )}
+
+                      {/* Interactive Preview Card (FR-INT-03) */}
+                      {msg.card_type && card && card.target_url?.startsWith('/') && (
+                        <Link
+                          to={card.target_url}
+                          className="block space-y-1 rounded-lg border border-accent/40 bg-surface p-3 hover:border-accent"
+                        >
+                          <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-accent">
+                            <span>{msg.card_type.replace('_', ' ')}</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </div>
+                          <p className="text-sm font-bold text-primary">{card.title}</p>
+                          {card.excerpt && (
+                            <p className="font-serif text-xs italic text-secondary">{card.excerpt}</p>
+                          )}
+                        </Link>
                       )}
 
                       {activeRoom?.is_prayer_room && (
@@ -403,6 +687,34 @@ export function CommunityPage() {
             </div>
 
             <form onSubmit={handleSend} className="space-y-2 border-t border-border p-4">
+              {mentionableHandles.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                  <AtSign className="h-3 w-3 text-secondary" />
+                  {mentionableHandles.map((handle) => (
+                    <button
+                      key={handle}
+                      type="button"
+                      onClick={() => setBody((cur) => `${cur}${cur ? ' ' : ''}@${handle} `)}
+                      className="rounded-full border border-border px-2 py-0.5 text-secondary hover:border-accent hover:text-accent"
+                    >
+                      @{handle}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {pendingCard && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-accent/40 bg-accent/5 px-3 py-2 text-xs">
+                  <span>
+                    Attached <strong>{pendingCard.type.replace('_', ' ')}</strong>:{' '}
+                    {pendingCard.payload.title}
+                  </span>
+                  <button type="button" onClick={() => setPendingCard(null)} aria-label="Remove card">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
               {activeRoom?.is_prayer_room && (
                 <label className="flex items-start gap-2 text-xs text-secondary">
                   <input
@@ -425,12 +737,20 @@ export function CommunityPage() {
               )}
 
               <div className="flex gap-2">
+                <button
+                  type="button"
+                  aria-label="Attach interactive card"
+                  onClick={() => setCardPickerOpen((v) => !v)}
+                  className="flex h-fit items-center justify-center rounded-lg border border-border px-3 py-2.5 text-secondary hover:text-accent"
+                >
+                  <Share2 className="h-4 w-4" />
+                </button>
                 <textarea
                   value={body}
                   onChange={(e) => setBody(e.target.value)}
                   maxLength={MAX_CHAT_MESSAGE_CHARS}
                   rows={2}
-                  placeholder={`Share in #${activeRoom?.slug ?? 'community'}…`}
+                  placeholder={`Share in ${activeRoom?.type === 'public' ? `#${activeRoom.slug}` : activeRoom?.name ?? 'room'}…`}
                   className="flex-1 rounded-lg border border-border bg-canvas px-3 py-2 text-sm text-primary"
                 />
                 <button
@@ -444,6 +764,65 @@ export function CommunityPage() {
               <p className="text-right text-[10px] text-secondary">
                 {body.length} / {MAX_CHAT_MESSAGE_CHARS}
               </p>
+
+              {cardPickerOpen && (
+                <div className="space-y-2 rounded-lg border border-border bg-canvas p-3 text-xs">
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <select
+                      value={cardTypeInput}
+                      onChange={(e) => setCardTypeInput(e.target.value as ChatCardType)}
+                      className="rounded border border-border bg-surface px-2 py-1.5"
+                    >
+                      <option value="bible_verse">Bible Verse</option>
+                      <option value="youtube_video">YouTube Preaching</option>
+                      <option value="audio_ts">Hosted Audio Timestamp</option>
+                      <option value="book_quote">Book Quote (paid capped ≤ 500 chars)</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={cardTitle}
+                      onChange={(e) => setCardTitle(e.target.value)}
+                      placeholder="Card title (e.g. John 3:16 WEB)"
+                      className="rounded border border-border bg-surface px-2 py-1.5"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={cardUrl}
+                    onChange={(e) => setCardUrl(e.target.value)}
+                    placeholder="/bible/WEB/JHN.3.16"
+                    className="w-full rounded border border-border bg-surface px-2 py-1.5"
+                  />
+                  <textarea
+                    value={cardExcerpt}
+                    onChange={(e) => setCardExcerpt(e.target.value)}
+                    rows={2}
+                    placeholder="Optional excerpt…"
+                    className="w-full rounded border border-border bg-surface px-2 py-1.5"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {cardTypeInput === 'book_quote' ? (
+                      <label className="flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={cardIsPaid}
+                          onChange={(e) => setCardIsPaid(e.target.checked)}
+                        />
+                        Paid book (enforces 500-char cap)
+                      </label>
+                    ) : (
+                      <span />
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAttachCard}
+                      className="rounded bg-accent px-3 py-1 font-semibold text-white"
+                    >
+                      Attach Card
+                    </button>
+                  </div>
+                </div>
+              )}
             </form>
           </section>
         </div>

@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowUp,
+  Download,
+  HardDrive,
   Headphones,
   ListMusic,
   Play,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   YOUTUBE_FEEDS,
+  formatBytes,
   formatTimestamp,
   formatViewCount,
   type AudioTrackSummary,
@@ -29,6 +32,14 @@ import {
   loadYouTubeCatalog,
   savePersonalPlaylist,
 } from '../lib/media-store';
+import {
+  cleanupRevokedOfflineAudio,
+  clearAllOfflineAudio,
+  downloadTrackOffline,
+  getOfflineAudioUsageBytes,
+  listOfflineAudioTrackIds,
+  removeOfflineAudio,
+} from '../lib/offline-audio';
 
 type MediaTab = 'youtube' | 'audio';
 
@@ -56,7 +67,23 @@ export function MediaPage() {
   const [audioIsSample, setAudioIsSample] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [offlineIds, setOfflineIds] = useState<string[]>([]);
+  const [storageUsage, setStorageUsage] = useState<{ usedBytes: number; quotaBytes: number | null; trackCount: number }>({
+    usedBytes: 0,
+    quotaBytes: null,
+    trackCount: 0,
+  });
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const refreshOfflineMeta = useCallback(async () => {
+    const [ids, usage] = await Promise.all([
+      listOfflineAudioTrackIds(),
+      getOfflineAudioUsageBytes(),
+    ]);
+    setOfflineIds(ids);
+    setStorageUsage(usage);
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -71,12 +98,16 @@ export function MediaPage() {
     setCuratedPlaylists(audRes.curated);
     setAudioIsSample(audRes.isSampleData);
     setPersonalPlaylists(myPls);
+    if (!audRes.isSampleData && navigator.onLine) {
+      await cleanupRevokedOfflineAudio(audRes.tracks.map((t) => t.id));
+    }
     setLoading(false);
   }, [authUser?.id]);
 
   useEffect(() => {
     void loadAll();
-  }, [loadAll]);
+    void refreshOfflineMeta();
+  }, [loadAll, refreshOfflineMeta]);
 
   // Honor /audio/:id deep links
   useEffect(() => {
@@ -277,6 +308,35 @@ export function MediaPage() {
             </div>
           )}
 
+          {/* Offline Audio Storage Meter (FR-AUD-06) */}
+          <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface p-3 text-xs">
+            <span className="flex items-center gap-1.5 text-secondary">
+              <HardDrive className="h-4 w-4 text-accent" />
+              Offline Audio: <strong className="text-primary">{storageUsage.trackCount} track(s)</strong>{' '}
+              · {formatBytes(storageUsage.usedBytes)}
+              {storageUsage.quotaBytes ? ` / ${formatBytes(storageUsage.quotaBytes)} device quota` : ''}
+            </span>
+            {storageUsage.trackCount > 0 && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await clearAllOfflineAudio();
+                  await refreshOfflineMeta();
+                  setAudioNotice('Cleared all offline audio downloads.');
+                }}
+                className="text-danger underline"
+              >
+                Clear All
+              </button>
+            )}
+          </section>
+
+          {audioNotice && (
+            <p role="status" className="rounded-lg bg-accent/10 px-3 py-2 text-xs text-accent">
+              {audioNotice}
+            </p>
+          )}
+
           {/* Hosted Tracks */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
@@ -317,6 +377,35 @@ export function MediaPage() {
                     >
                       + Queue
                     </button>
+                    {offlineIds.includes(track.id) ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await removeOfflineAudio(track.id);
+                          await refreshOfflineMeta();
+                          setAudioNotice(`Removed offline copy of "${track.title}".`);
+                        }}
+                        className="rounded-lg border border-answered/40 px-2.5 py-1.5 text-xs font-medium text-answered"
+                      >
+                        Saved Offline
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Download ${track.title} offline`}
+                        onClick={async () => {
+                          const res = await downloadTrackOffline(track);
+                          if (!res.ok) setAudioNotice(res.error ?? 'Download unavailable.');
+                          else {
+                            await refreshOfflineMeta();
+                            setAudioNotice(`Downloaded "${track.title}" for offline playback.`);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-canvas"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Offline
+                      </button>
+                    )}
                     {activePlaylist && (
                       <button
                         type="button"

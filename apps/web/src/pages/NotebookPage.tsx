@@ -3,10 +3,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
   Link2,
+  Lock,
   Plus,
   RefreshCw,
   Save,
   Search,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
@@ -24,6 +26,10 @@ import {
   type NoteTemplate,
   type PrayerStatus,
 } from '@christian-hub/shared';
+import {
+  NotebookPinGate,
+  NotebookPrivacyPanel,
+} from '../components/NotebookPrivacyControls';
 import { useAuth } from '../context/AuthContext';
 import {
   attachNoteReferenceLocal,
@@ -34,6 +40,12 @@ import {
   syncNotesWithSupabase,
   updateNoteLocal,
 } from '../lib/notebook-store';
+import {
+  decryptNoteBlob,
+  encryptNotePlaintext,
+  hasLocalPinLock,
+  type EncryptedNoteBlob,
+} from '../lib/privacy-crypto';
 
 interface PendingIncomingRef {
   ref_type: NoteRefType;
@@ -128,6 +140,11 @@ export function NotebookPage() {
   // Sync & toast feedback
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Phase 2 privacy: local PIN gate (FR-AUTH-05) & optional E2EE key in memory (FR-NOT-06)
+  const [pinLocked, setPinLocked] = useState(() => hasLocalPinLock());
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [e2eeKey, setE2eeKey] = useState<CryptoKey | null>(null);
 
   const incomingRef = useMemo(() => parseIncomingRef(searchParams), [searchParams]);
   const noteParamId = searchParams.get('note');
@@ -335,6 +352,48 @@ export function NotebookPage() {
 
   const activeRefs = activeNote ? refsByNote.get(activeNote.id) ?? [] : [];
 
+  const handleEncryptActiveNote = async () => {
+    if (!activeNote || !e2eeKey) return;
+    const blob = await encryptNotePlaintext(e2eeKey, draftBody);
+    const cipherJson = JSON.stringify(blob);
+    await updateNoteLocal(activeNote, {
+      template: draftTemplate,
+      title: draftTitle,
+      content_text: cipherJson,
+      is_encrypted: true,
+      prayer_status: draftPrayerStatus,
+    });
+    setDraftBody(cipherJson);
+    setDirty(false);
+    await reloadLocal(activeNote.id);
+    setNotice('Entry encrypted client-side (content_text=NULL in cloud DB, excluded from server FTS).');
+  };
+
+  const handleDecryptActiveNote = async () => {
+    if (!activeNote || !e2eeKey) return;
+    try {
+      const parsed = JSON.parse(draftBody) as EncryptedNoteBlob;
+      const plain = await decryptNoteBlob(e2eeKey, parsed);
+      setDraftBody(plain);
+      await updateNoteLocal(activeNote, {
+        template: draftTemplate,
+        title: draftTitle,
+        content_text: plain,
+        is_encrypted: false,
+        prayer_status: draftPrayerStatus,
+      });
+      setDirty(false);
+      await reloadLocal(activeNote.id);
+      setNotice('Decrypted in memory. Re-encrypt before syncing if you want zero-knowledge storage.');
+    } catch {
+      setNotice('Unable to decrypt — confirm the active body is AES-256-GCM ciphertext.');
+    }
+  };
+
+  if (pinLocked) {
+    return <NotebookPinGate onUnlock={() => setPinLocked(false)} />;
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -360,6 +419,13 @@ export function NotebookPage() {
           )}
           <button
             type="button"
+            onClick={() => setPrivacyOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs font-medium hover:bg-canvas"
+          >
+            <Lock className="h-3.5 w-3.5" /> Lock / E2EE
+          </button>
+          <button
+            type="button"
             onClick={() => void handleCreateNote('free')}
             className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"
           >
@@ -367,6 +433,14 @@ export function NotebookPage() {
           </button>
         </div>
       </div>
+
+      {privacyOpen && (
+        <NotebookPrivacyPanel
+          e2eeKey={e2eeKey}
+          onE2eeKeyChange={setE2eeKey}
+          onLockNow={() => setPinLocked(true)}
+        />
+      )}
 
       {(!configured || !authUser) && (
         <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
@@ -609,6 +683,24 @@ export function NotebookPage() {
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       {draftPrayerStatus === 'answered' ? 'Answered' : 'Mark Answered'}
                     </button>
+                  )}
+                  {e2eeKey && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleEncryptActiveNote()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-answered/50 px-2.5 py-1.5 text-xs font-medium text-answered"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" /> Encrypt
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDecryptActiveNote()}
+                        className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-canvas"
+                      >
+                        Decrypt
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"

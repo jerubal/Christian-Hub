@@ -4,6 +4,7 @@ export * from './bible';
 export * from './media';
 export * from './notebook';
 export * from './community';
+export * from './phase2';
 export * from './osis';
 export * from './deep-links';
 export * from './quotes';
