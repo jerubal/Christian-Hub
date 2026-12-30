@@ -109,6 +109,7 @@ export function MediaFocusProvider({ children }: { children: ReactNode }) {
   const ytControllerRef = useRef<YouTubeController | null>(null);
   const lastRemoteSaveRef = useRef<number>(0);
   const objectUrlRef = useRef<string | null>(null);
+  const hlsRef = useRef<{ destroy: () => void } | null>(null);
 
   const currentTrack = queue[currentIndex] ?? null;
 
@@ -162,12 +163,20 @@ export function MediaFocusProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const destroyHls = useCallback(() => {
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+  }, []);
+
   const revokeCurrentObjectUrl = useCallback(() => {
+    destroyHls();
     if (objectUrlRef.current) {
       URL.revokeObjectURL(objectUrlRef.current);
       objectUrlRef.current = null;
     }
-  }, []);
+  }, [destroyHls]);
 
   const loadTrackAudio = useCallback((track: AudioTrackSummary, startAtSec: number) => {
     const clamped = clampPlaybackPosition(startAtSec, track.duration_sec);
@@ -197,6 +206,27 @@ export function MediaFocusProvider({ children }: { children: ReactNode }) {
 
       if (trackRef.current?.id !== track.id) return;
       if (track.stream_url) {
+        const isHls = track.stream_url.toLowerCase().includes('.m3u8');
+        if (isHls && !el.canPlayType('application/vnd.apple.mpegurl')) {
+          try {
+            const { default: Hls } = await import('hls.js');
+            if (trackRef.current?.id !== track.id) return;
+            if (Hls.isSupported()) {
+              const hls = new Hls({ enableWorker: true });
+              hlsRef.current = hls;
+              hls.loadSource(track.stream_url);
+              hls.attachMedia(el);
+              hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                el.currentTime = clamped;
+                el.playbackRate = rateRef.current;
+                void el.play().catch(() => {});
+              });
+              return;
+            }
+          } catch {
+            // Fall through to native audio assignment
+          }
+        }
         el.src = track.stream_url;
         el.currentTime = clamped;
         el.playbackRate = rateRef.current;

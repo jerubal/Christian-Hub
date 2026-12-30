@@ -141,7 +141,7 @@ export function NotificationsPage() {
           <button
             type="button"
             onClick={async () => {
-              const res = await requestWebPushPermission();
+              const res = await requestWebPushPermission(authUser?.id);
               setStatus(res.message);
             }}
             className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"

@@ -24,6 +24,7 @@ import {
   type OrderRecord,
   type PaymentProviderName,
 } from '@christian-hub/shared';
+import { PdfCanvasReader } from '../components/PdfCanvasReader';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
@@ -76,6 +77,7 @@ export function LibraryPage() {
   const [signedSession, setSignedSession] = useState<{ url: string; expires_at: string | null } | null>(null);
   const [cachedPdfUrl, setCachedPdfUrl] = useState<string | null>(null);
   const [pdfSavedOffline, setPdfSavedOffline] = useState(false);
+  const [readerMode, setReaderMode] = useState<'canvas' | 'native'>('canvas');
 
   const reloadCatalog = useCallback(async () => {
     const [catRes, entRes, ordRes] = await Promise.all([
@@ -491,6 +493,15 @@ export function LibraryPage() {
                 <RefreshCw className="h-3.5 w-3.5" /> Refresh URL
               </button>
             )}
+            {activePdfUrl && (
+              <button
+                type="button"
+                onClick={() => setReaderMode((m) => (m === 'canvas' ? 'native' : 'canvas'))}
+                className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium"
+              >
+                {readerMode === 'canvas' ? 'Native Viewer' : 'Canvas Reader'}
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleBookmarkPage}
@@ -547,11 +558,23 @@ export function LibraryPage() {
         )}
 
         {activePdfUrl ? (
-          <iframe
-            title={activeBook.title}
-            src={`${activePdfUrl}#page=${page}${activeBook.is_free ? '' : '&toolbar=0'}`}
-            className={`h-[68vh] w-full rounded-xl border border-border bg-surface ${iframeThemeClass}`}
-          />
+          readerMode === 'canvas' ? (
+            <PdfCanvasReader
+              url={activePdfUrl}
+              page={page}
+              scalePercent={fontScale}
+              theme={theme}
+              onPageChange={updatePage}
+              onFallbackNative={() => setReaderMode('native')}
+              onTextSelect={(txt) => setQuoteText(txt)}
+            />
+          ) : (
+            <iframe
+              title={activeBook.title}
+              src={`${activePdfUrl}#page=${page}${activeBook.is_free ? '' : '&toolbar=0'}`}
+              className={`h-[68vh] w-full rounded-xl border border-border bg-surface ${iframeThemeClass}`}
+            />
+          )
         ) : (
           <article
             className="min-h-[260px] rounded-xl border border-border bg-surface p-6 font-serif leading-[1.8]"

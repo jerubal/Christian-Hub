@@ -30,6 +30,7 @@ import {
   NotebookPinGate,
   NotebookPrivacyPanel,
 } from '../components/NotebookPrivacyControls';
+import { RichTextEditor } from '../components/RichTextEditor';
 import { useAuth } from '../context/AuthContext';
 import {
   attachNoteReferenceLocal,
@@ -779,16 +780,16 @@ export function NotebookPage() {
                 </p>
               )}
 
-              <textarea
-                aria-label="Note content"
+              <RichTextEditor
+                ariaLabel="Note content"
                 value={draftBody}
-                onChange={(e) => {
-                  setDraftBody(e.target.value);
+                onChange={(next) => {
+                  setDraftBody(next);
                   setDirty(true);
                 }}
                 rows={12}
+                isEncrypted={activeNote.is_encrypted}
                 placeholder={NOTE_TEMPLATE_MAP[draftTemplate].description}
-                className="w-full rounded-lg border border-border bg-canvas p-3 text-sm leading-relaxed text-primary"
               />
 
               {/* Multi-reference chips (note_references) */}

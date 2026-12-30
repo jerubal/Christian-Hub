@@ -8,6 +8,7 @@ import {
   type ChatMessagePublic,
   type YouTubeVideoSummary,
 } from '@christian-hub/shared';
+import { RichTextEditor } from '../components/RichTextEditor';
 import {
   YouTubeEmbedPlayer,
   type YouTubeEmbedHandle,
@@ -267,13 +268,13 @@ export function VideoDetailPage() {
                 </div>
               )}
 
-              <textarea
-                aria-label="Sermon notes body"
+              <RichTextEditor
+                ariaLabel="Sermon notes body"
                 value={note.body}
-                onChange={(e) => setNote({ ...note, body: e.target.value })}
+                onChange={(next) => setNote({ ...note, body: next })}
                 rows={10}
+                onInsertTimestamp={captureTimestamp}
                 placeholder="Write key takeaways, Scripture references, and applications while watching…"
-                className="w-full rounded-lg border border-border bg-canvas p-3 text-sm leading-relaxed text-primary"
               />
               <p className="text-[11px] text-secondary">
                 Auto-saves offline to your Sermon Notes (`notes_cache`). Full template editing and

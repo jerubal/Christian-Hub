@@ -154,8 +154,20 @@ export async function saveNotificationPrefs(
   return { error: null };
 }
 
-export async function requestWebPushPermission(): Promise<{
-  status: 'granted' | 'denied' | 'unsupported' | 'missing_vapid';
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const buffer = new ArrayBuffer(raw.length);
+  const output = new Uint8Array(buffer);
+  for (let i = 0; i < raw.length; i += 1) {
+    output[i] = raw.charCodeAt(i);
+  }
+  return output;
+}
+
+export async function requestWebPushPermission(userId?: string | null): Promise<{
+  status: 'granted' | 'denied' | 'unsupported' | 'missing_vapid' | 'error';
   message: string;
 }> {
   if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
@@ -172,5 +184,38 @@ export async function requestWebPushPermission(): Promise<{
       message: 'Permission granted. Add VITE_VAPID_PUBLIC_KEY in production to complete push registration.',
     };
   }
-  return { status: 'granted', message: 'Push notifications enabled for this device.' };
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg.pushManager) {
+      return { status: 'unsupported', message: 'PushManager is unavailable in this browser.' };
+    }
+    const sub =
+      (await reg.pushManager.getSubscription()) ??
+      (await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapid),
+      }));
+    if (supabase && userId) {
+      const subJson = sub.toJSON();
+      const { error } = await supabase.from('push_subscriptions').upsert(
+        {
+          user_id: userId,
+          platform: 'web',
+          endpoint_or_token: sub.endpoint,
+          keys_encrypted: subJson.keys ?? null,
+          last_seen_at: new Date().toISOString(),
+        },
+        { onConflict: 'endpoint_or_token' }
+      );
+      if (error) {
+        return { status: 'error', message: `Subscribed locally, but server save failed: ${error.message}` };
+      }
+    }
+    return { status: 'granted', message: 'Push notifications enabled and registered for this device.' };
+  } catch (err) {
+    return {
+      status: 'error',
+      message: err instanceof Error ? err.message : 'Unable to register Web Push subscription.',
+    };
+  }
 }

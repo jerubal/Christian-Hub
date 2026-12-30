@@ -1,0 +1,30 @@
+name: Daily Housekeeping & Reminders
+
+on:
+  schedule:
+    # Runs daily at 03:15 UTC (purges expired soft-deleted accounts & invites)
+    - cron: '15 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  housekeeping:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_HOUSEKEEPING == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build & run housekeeping worker
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npm --workspace=@christian-hub/housekeeping run build && node workers/housekeeping/dist/cli.js

@@ -2,7 +2,7 @@
 
 > An integrated digital platform combining a Bible reader, hosted sermon & worship audio player, curated YouTube preaching feed, real-time community fellowship chat, PDF bookstore/library, and private spiritual notebook/diary.
 
-**Current Status:** **All 55 / 55 SRS Functional Requirements Code Complete** (Phase 1 + Phase 2 + Phase 3 + CI/CD workflows; ready for live Supabase, R2, YouTube & payment provider credentials)  
+**Current Status:** **Wave 1–3 SRS Gap-Closure Complete (Migrations `0001`–`0007`, 20 pgTAP checks, PWA + 3 Workers + CI/CD + E2E spec)** — ready for live Supabase, Cloudflare R2, YouTube & payment provider credentials  
 **Repository:** [github.com/jerubal/Christian-Hub](https://github.com/jerubal/Christian-Hub)  
 **Default Delivery Target:** Web PWA-first (Phase 1); native mobile wrapper/apps evaluated for Phase 2–3
 
@@ -100,6 +100,22 @@ All five pre-kickoff decisions are locked in [SRS.md §2.5](./SRS.md#25-assumpti
 5. **OD-05 (Anonymous Mod Visibility):** Hidden from regular Moderators (opaque RPC sanctioning); Admin-only audited break-glass reveal
 
 ---
+
+## Verification & Remaining External / Infra Steps
+
+### Implemented & Verified Locally
+- **Monorepo (`apps/web`, `packages/shared`, `workers/commerce-api`, `workers/housekeeping`, `workers/youtube-sync`)**: typechecks, unit tests, production builds, and worker dry runs.
+- **Database (`supabase/migrations/0001`–`0007` + `supabase/tests/rls_smoke.sql` with 20 pgTAP checks)**: full RLS, anonymous identity masking (`chat_messages_public`), server-side spam/profanity/rate-limits, cross-device `user_e2ee_vaults`, per-video rooms, private group roster/kick/delete RPCs, `youtube_sync_runs` quota telemetry, `list_my_sessions`, `lift_sanction`, and notification helpers.
+- **Web App Enhancements**: accessible `RichTextEditor` (strictly allowlisted XSS sanitizer), `pdf.js` `PdfCanvasReader` (canvas + selectable text layer + TOC + Light/Sepia/Dark), encrypted offline paid PDF cache + revocation cleanup, adaptive HLS (`.m3u8`) audio playback via lazy `hls.js`, Web Push `pushManager.subscribe()` persistence, ErrorBoundary + modal focus traps/Escape, and Markdown/JSON export.
+- **E2E Spec**: `playwright.config.ts` and `tests/e2e/smoke.spec.ts` (run locally after installing browsers via `npx playwright install`).
+
+### External / Operator Actions Required for Production Launch
+- **Supabase Staging/Prod**: link project, apply migrations `0001`–`0007`, run `supabase/tests/rls_smoke.sql`, enable Google OAuth & email confirmations.
+- **Cloudflare R2 + Commerce API**: configure `quarantine/`, `public/`, and `private/` prefixes with Range-request CORS; deploy `workers/commerce-api` with live Stripe/Chapa keys & webhook secrets, `GITHUB_SYNC_TOKEN`/`GITHUB_REPO`, and set `VITE_COMMERCE_API_BASE_URL`.
+- **GitHub Automations**: set `YOUTUBE_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, enable repo vars `ENABLE_YOUTUBE_SYNC=true` and `ENABLE_HOUSEKEEPING=true`.
+- **Web Push Transport**: set `VITE_VAPID_PUBLIC_KEY` (client) and wire `VAPID_PRIVATE_KEY` + HTTP Web Push sender inside `workers/housekeeping`.
+- **Argon2id Option**: schema `user_e2ee_vaults.kdf` accepts `Argon2id`; current browser build uses Web Crypto `PBKDF2-SHA256` (310,000 iterations) to stay zero-WASM.
+- **Device & E2E Pass**: run Playwright browsers, iOS Safari PWA audio/storage check, and WCAG 2.1 AA screen-reader pass from `docs/testing-and-qa.md`.
 
 ## License & Content Rights Notice
 

@@ -41,5 +41,52 @@
     "dark": "High-Contrast Dark",
     "sepia": "Sepia",
     "supabaseStatus": "Backend Connection"
+  },
+  "bible": {
+    "title": "Bible Reader",
+    "read": "Read",
+    "search": "Search",
+    "saved": "Saved",
+    "plans": "Plans",
+    "onlineFts": "Online Postgres FTS fallback"
+  },
+  "media": {
+    "title": "Media Hub",
+    "youtubeTab": "Preaching & Worship",
+    "audioTab": "Audio & Playlists",
+    "offlineAudio": "Offline Audio"
+  },
+  "library": {
+    "title": "PDF Bookstore & Library",
+    "freeClassics": "Free Classics",
+    "paidBookstore": "Paid Bookstore",
+    "myOrders": "My Orders",
+    "canvasReader": "Canvas Reader",
+    "nativeViewer": "Native Viewer"
+  },
+  "community": {
+    "title": "Community Fellowship",
+    "privateGroup": "Private Group / Join",
+    "postAnonymously": "Post Anonymously",
+    "iPrayed": "I Prayed"
+  },
+  "notebook": {
+    "title": "Spiritual Notebook",
+    "newNote": "New Note",
+    "syncNow": "Sync Now",
+    "lockE2ee": "Lock / E2EE"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "markAllRead": "Mark All Read",
+    "enablePush": "Enable Web Push"
+  },
+  "admin": {
+    "title": "Admin & Moderation Console",
+    "reports": "Report Queue",
+    "orders": "Orders & Refunds",
+    "youtube": "YouTube Whitelist",
+    "catalog": "Catalog & Rights",
+    "audit": "Audit Logs"
   }
 }
