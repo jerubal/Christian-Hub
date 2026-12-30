@@ -907,7 +907,104 @@ create policy notifications_delete_own on public.notifications
   for delete using (user_id = auth.uid());
 
 -- ----------------------------------------------------------------------------
--- 13. Seed Reference Data (Phase 1 Public Rooms & Translations)
+-- 14. OD-05 Moderation RPCs (Opaque Sanction & Audited Break-Glass Reveal)
+-- ----------------------------------------------------------------------------
+create or replace function public.sanction_message_author(
+  p_message_id uuid,
+  p_type       public.sanction_type,
+  p_reason     text,
+  p_expires_at timestamptz default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_author_id uuid;
+  v_room_id   uuid;
+  v_sanction  uuid;
+begin
+  if not public.is_moderator_or_admin() then
+    raise exception 'Moderator or administrator role required';
+  end if;
+  if char_length(trim(coalesce(p_reason, ''))) < 3 then
+    raise exception 'A moderation reason is required';
+  end if;
+
+  select author_id, room_id into v_author_id, v_room_id
+  from public.chat_messages
+  where id = p_message_id;
+
+  if v_author_id is null then
+    raise exception 'Message not found';
+  end if;
+
+  insert into public.user_sanctions (user_id, room_id, type, reason, expires_at, issued_by)
+  values (v_author_id, v_room_id, p_type, trim(p_reason), p_expires_at, auth.uid())
+  returning id into v_sanction;
+
+  -- Audit log records sanction ID and message ID without leaking author identity to caller
+  insert into public.admin_audit_logs (actor_id, action, target_type, target_id, metadata)
+  values (
+    auth.uid(),
+    'sanction.issue_via_message',
+    'user_sanction',
+    v_sanction::text,
+    jsonb_build_object('message_id', p_message_id, 'room_id', v_room_id, 'type', p_type, 'expires_at', p_expires_at)
+  );
+
+  return v_sanction;
+end;
+$$;
+
+create or replace function public.reveal_anonymous_author(
+  p_message_id uuid,
+  p_reason     text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_author_id uuid;
+begin
+  if not public.is_admin() then
+    raise exception 'Administrator role required for break-glass identity reveal';
+  end if;
+  if char_length(trim(coalesce(p_reason, ''))) < 10 then
+    raise exception 'A detailed written justification (at least 10 characters) is required';
+  end if;
+
+  select author_id into v_author_id
+  from public.chat_messages
+  where id = p_message_id;
+
+  if v_author_id is null then
+    raise exception 'Message not found';
+  end if;
+
+  insert into public.admin_audit_logs (actor_id, action, target_type, target_id, metadata)
+  values (
+    auth.uid(),
+    'anonymous_author.break_glass_reveal',
+    'chat_message',
+    p_message_id::text,
+    jsonb_build_object('reason', trim(p_reason))
+  );
+
+  return v_author_id;
+end;
+$$;
+
+revoke all on function public.sanction_message_author(uuid, public.sanction_type, text, timestamptz) from anon;
+revoke all on function public.reveal_anonymous_author(uuid, text) from anon;
+grant execute on function public.sanction_message_author(uuid, public.sanction_type, text, timestamptz) to authenticated;
+grant execute on function public.reveal_anonymous_author(uuid, text) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 15. Seed Reference Data (Phase 1 Public Rooms & Translations)
 -- ----------------------------------------------------------------------------
 insert into public.bible_translations (code, name, language, license_type, bundle_version) values
   ('KJV', 'King James Version', 'en', 'public_domain', '1.0.0'),

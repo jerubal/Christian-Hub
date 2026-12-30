@@ -26,7 +26,7 @@ Christian Society Hub handles deeply sensitive personal data (private prayers, s
 | **Paid PDF link sharing / scraping** | Info Disclosure | Revenue/publisher license loss | Signed R2 URLs expire in ≤ 15m, scoped to single key, generated only after active `entitlements` check; `Cache-Control: private, no-store`; log anomalous signing volume per user. |
 | **Offline brute-force of PIN-encrypted diary** | Spoofing / Info Disclosure | 4–6 digit PINs cracked in milliseconds | **Never** encrypt cloud ciphertext directly with a raw PIN. Local PIN is UI-gate only; true E2EE requires passphrase + Argon2id/scrypt wrapping a random 256-bit data key (`ADR-0005`). |
 | **Duplicate payment webhook / forged callback** | Repudiation / Tampering | Free paid books or double charges | HMAC webhook signature check, `payments.provider_tx_id` UNIQUE, `orders.idempotency_key` UNIQUE, server-side fulfillment only. |
-| **Spam/abuse via anonymous prayer posts** | DoS / Tampering | Room flooding or harassment | Stricter anonymous rate limit (`3 / 10m`), automated profanity/spam checks, internal sanctioning (`user_sanctions`) even without public identity exposure. |
+| **Spam/abuse via anonymous prayer posts** | DoS / Tampering | Room flooding or harassment | Stricter anonymous rate limit (`3 / 10m`), automated profanity/spam checks, opaque internal sanctioning RPC for Moderators (`user_sanctions`) without exposing identity; Admin-only break-glass identity reveal logged immutably in `admin_audit_logs` (`OD-05`). |
 | **Malicious PDF / audio upload by compromised admin** | Tampering | Malware distributed via CDN | Uploads land in `quarantine/` first; MIME/magic-byte check + checksum + malware scan required before promoting to `public/` or `private/`. |
 
 ---

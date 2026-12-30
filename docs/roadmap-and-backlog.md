@@ -4,15 +4,15 @@
 
 ---
 
-## 1. Open Decision Gate (Pre-Phase 1)
+## 1. Decision Gate (`OD-01`–`OD-05` — Ratified December 29, 2026)
 
-| ID | Decision | Working Default | Owner | Status |
+| ID | Decision | Ratified Choice | Owner | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **OD-01** | Primary client platform | Web PWA-first (P1); re-evaluate native mobile before P2 | Product / Tech Lead | Open |
-| **OD-02** | Launch region & languages | English-first, UTF-8 / i18n-ready | Product | Open |
-| **OD-03** | Phase 3 payment provider priority | Stripe (global) + optional Chapa / mobile money | Product / Finance | Open |
-| **OD-04** | Minimum user age | 13+ (16+ in EEA) with Terms acceptance | Legal / Product | Open |
-| **OD-05** | Anonymous identity visibility to Moderators | Hidden from regular Mods; audited Admin escalation on severe reports | Product / Trust | Open |
+| **OD-01** | Primary client platform | Web PWA-first (React + Vite + TS + Capacitor-ready `packages/shared`) | Product / Tech Lead | Accepted |
+| **OD-02** | Launch region & languages | English-first, UTF-8 / `react-i18next` + lazy Ethiopic/non-Latin font ready | Product | Accepted |
+| **OD-03** | Phase 3 payment provider priority | Dual-rail `PaymentProvider` adapter: Chapa (local ETB/mobile money) + Stripe (global) | Product / Finance | Accepted |
+| **OD-04** | Minimum user age | 13+ globally (16+ in EEA/UK) with Terms checkbox | Legal / Product | Accepted |
+| **OD-05** | Anonymous identity visibility to Moderators | Hidden from regular Mods (opaque RPC sanctioning); Admin-only audited break-glass reveal | Product / Trust | Accepted |
 
 ---
 

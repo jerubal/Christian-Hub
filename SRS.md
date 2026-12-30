@@ -5,9 +5,9 @@
 | **Project Title** | Christian Society Hub |
 | **Version** | 1.1 |
 | **Date** | December 29, 2026 |
-| **Status** | Draft for Stakeholder Review |
+| **Status** | Approved Baseline (`OD-01`–`OD-05` Ratified) |
 | **Standard Reference** | ISO/IEC/IEEE 29148:2018 (supersedes IEEE Std 830-1998) |
-| **Primary Platform Default** | Web PWA-first (Phase 1); native mobile wrapper/apps evaluated for Phase 2–3 (see [Section 2.5](#25-assumptions-dependencies-and-open-decisions)) |
+| **Primary Platform** | Web PWA-first (Phase 1); Capacitor native wrapper evaluated for Phase 2–3 (`OD-01`) |
 
 ---
 
@@ -157,15 +157,15 @@ flowchart LR
 - Users may operate on intermittent, high-latency, or metered mobile connections; core devotion (bundled Bible, cached notes, downloaded audio) must remain usable offline.
 - Third-party providers (Supabase, Cloudflare R2, YouTube APIs, OAuth providers, Push services, Payment Gateway) maintain their published SLAs.
 
-**Open Decisions (To Ratify Before Engineering Kickoff)**
+**Ratified Decisions (`OD-01`–`OD-05` Locked in v1.1)**
 
-| ID | Decision Topic | v1.1 Working Default | Impacted Areas |
+| ID | Decision Topic | Ratified Decision | Impacted Areas |
 | :--- | :--- | :--- | :--- |
-| **OD-01** | Primary client platform | Web PWA-first (P1); decide native/Capacitor/React Native before P2 | Offline storage, background audio, biometrics, IAP |
-| **OD-02** | Launch region & languages | English-first, UTF-8/i18n-ready; CDN PoP closest to target audience | Fonts, FTS dictionaries, latency baseline |
-| **OD-03** | Payment provider priority | Stripe (global) + optional regional mobile money (e.g., Chapa) in P3 | Checkout UX, webhooks, currency/tax |
-| **OD-04** | Minimum user age | 13+ (or 16+ in EEA) with Terms acceptance | Registration, moderation, child-safety policy |
-| **OD-05** | Anonymous post visibility to Mods | Hidden from regular Moderators unless message is reported; strictly audited reveal for Admins | Moderation workflow, trust/privacy |
+| **OD-01** | Primary client platform | **Web PWA-first (Phase 1)** using React + TypeScript + Vite + `vite-plugin-pwa`, keeping domain logic decoupled in `packages/shared` so Capacitor can wrap it in Phase 2–3 if iOS audio/storage metrics warrant it. | Offline storage, background audio, biometrics, IAP |
+| **OD-02** | Launch region & languages | **English-first UI + bundled KJV/WEB**, built i18n-ready (`react-i18next`, UTF-8, lazy non-Latin/Ethiopic font support) for clean Phase 2 localization (e.g., Amharic). | Fonts, FTS dictionaries, latency baseline |
+| **OD-03** | Payment provider priority | **Dual-rail adapter (`PaymentProvider`):** **Chapa** (local ETB / mobile money) + **Stripe** (global cards) implemented in Phase 3; MVP remains free-only. | Checkout UX, webhooks, currency/tax |
+| **OD-04** | Minimum user age | **13+ globally (`16+` in EEA/UK)** with explicit Terms/Privacy acceptance checkbox at registration. | Registration, moderation, child-safety policy |
+| **OD-05** | Anonymous post visibility to Mods | **Hidden from regular Moderators by default; Admin-only audited break-glass reveal** solely for severe reported abuse/self-harm risk (logged immutably in `admin_audit_logs`). Mods delete/mute/ban via opaque internal RPC without seeing identity. | Moderation workflow, trust/privacy |
 
 ---
 

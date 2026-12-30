@@ -1,0 +1,43 @@
+{
+  "app": {
+    "name": "Christian Society Hub",
+    "shortName": "Christian Hub",
+    "offlineBanner": "Offline mode — bundled Bible and saved drafts remain available.",
+    "skipToContent": "Skip to main content"
+  },
+  "nav": {
+    "home": "Home",
+    "bible": "Bible",
+    "media": "Media",
+    "library": "Library",
+    "community": "Community",
+    "notebook": "Notebook",
+    "settings": "Settings"
+  },
+  "home": {
+    "title": "Today",
+    "verseOfDay": "Verse of the Day",
+    "quickPrayer": "Quick Prayer",
+    "privateJournal": "Private Prayer Journal",
+    "publicPrayerRoom": "Share to #prayer-requests",
+    "anonymousHint": "Hidden from other members; stored internally only for safety & moderation.",
+    "continueListening": "Continue Listening",
+    "featuredPreaching": "Today's Featured Preaching"
+  },
+  "player": {
+    "play": "Play",
+    "pause": "Pause",
+    "skipBack": "Skip backward 15 seconds",
+    "skipForward": "Skip forward 15 seconds",
+    "youtubePausedNotice": "Paused hosted audio to play video.",
+    "screenOffNotice": "Screen-off background listening is available for hosted audio sermons."
+  },
+  "settings": {
+    "title": "Settings",
+    "theme": "Reading Theme",
+    "light": "Light",
+    "dark": "High-Contrast Dark",
+    "sepia": "Sepia",
+    "supabaseStatus": "Backend Connection"
+  }
+}

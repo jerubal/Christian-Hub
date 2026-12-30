@@ -90,14 +90,14 @@ Christian-Hub/
 
 ---
 
-## Open Decisions Before Phase 1 Kickoff
+## Ratified Architecture Decisions (`OD-01`–`OD-05`)
 
-Please review and confirm `OD-01` through `OD-05` in [SRS.md §2.5](./SRS.md#25-assumptions-dependencies-and-open-decisions) (and tracked in [docs/roadmap-and-backlog.md](./docs/roadmap-and-backlog.md)):
-1. **OD-01:** Primary platform (Web PWA-first vs. native mobile wrapper/app)
-2. **OD-02:** Launch region & languages (English-first, UTF-8/i18n-ready default)
-3. **OD-03:** Phase 3 payment provider priority (Stripe vs. Chapa / mobile money)
-4. **OD-04:** Minimum user age policy (13+ / 16+ in EEA)
-5. **OD-05:** Moderator visibility of anonymous prayer identities on reported messages
+All five pre-kickoff decisions are locked in [SRS.md §2.5](./SRS.md#25-assumptions-dependencies-and-open-decisions) and [docs/roadmap-and-backlog.md](./docs/roadmap-and-backlog.md):
+1. **OD-01 (Platform):** Web PWA-first (React + TypeScript + Vite + `vite-plugin-pwa`); Capacitor native wrapper evaluated for Phase 2–3
+2. **OD-02 (Region & Languages):** English-first UI + KJV/WEB, UTF-8 / `react-i18next` + lazy non-Latin/Ethiopic font ready
+3. **OD-03 (Payments, Phase 3):** Dual-rail `PaymentProvider` adapter — Chapa (local ETB / mobile money) + Stripe (global cards)
+4. **OD-04 (Age Policy):** `13+` globally (`16+` in EEA/UK) with explicit Terms/Privacy acceptance checkbox
+5. **OD-05 (Anonymous Mod Visibility):** Hidden from regular Moderators (opaque RPC sanctioning); Admin-only audited break-glass reveal
 
 ---
 

@@ -1,0 +1,53 @@
+-- ============================================================================
+-- Christian Society Hub — RLS & Anonymous Identity Smoke Test Suite (pgTAP)
+-- Run locally after: npx supabase start && npx supabase db reset
+-- ============================================================================
+
+begin;
+
+select plan(6);
+
+-- 1. Every public table must have RLS enabled
+select is(
+  (
+    select count(*)::int
+    from pg_tables
+    where schemaname = 'public' and rowsecurity = false
+  ),
+  0,
+  'All public tables have Row-Level Security enabled'
+);
+
+-- 2. Authenticated role cannot directly SELECT raw chat_messages (protects author_id)
+select ok(
+  not has_table_privilege('authenticated', 'public.chat_messages', 'SELECT'),
+  'authenticated role cannot SELECT directly from chat_messages'
+);
+
+-- 3. Anon role cannot directly SELECT raw chat_messages
+select ok(
+  not has_table_privilege('anon', 'public.chat_messages', 'SELECT'),
+  'anon role cannot SELECT directly from chat_messages'
+);
+
+-- 4. Authenticated role CAN query masked chat_messages_public view
+select ok(
+  has_table_privilege('authenticated', 'public.chat_messages_public', 'SELECT'),
+  'authenticated role can SELECT from chat_messages_public view'
+);
+
+-- 5. OD-05 RPCs are revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.reveal_anonymous_author(uuid, text)', 'EXECUTE'),
+  'anon role cannot execute reveal_anonymous_author'
+);
+
+-- 6. Core public seed rooms exist
+select is(
+  (select count(*)::int from public.chat_rooms where type = 'public'),
+  4,
+  'Four Phase 1 public chat rooms are seeded'
+);
+
+select * from finish();
+rollback;

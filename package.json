@@ -1,0 +1,21 @@
+{
+  "name": "christian-hub",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Christian Society Hub — monorepo (Web PWA, shared domain helpers, Supabase schema, YouTube sync worker)",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "workers/*"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "npm --workspace=@christian-hub/web run dev",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "sync:youtube:dry": "npm --workspace=@christian-hub/youtube-sync run dry-run"
+  }
+}

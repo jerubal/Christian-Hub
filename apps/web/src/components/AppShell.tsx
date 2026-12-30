@@ -1,0 +1,180 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink } from 'react-router-dom';
+import {
+  BookOpen,
+  Headphones,
+  Home,
+  Library,
+  MessageSquareHeart,
+  NotebookPen,
+  Settings,
+  WifiOff,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { MiniPlayer } from './MiniPlayer';
+import { useMediaFocus } from '../context/MediaFocusContext';
+
+const PRIMARY_TABS = [
+  { to: '/', labelKey: 'nav.home', icon: Home },
+  { to: '/bible', labelKey: 'nav.bible', icon: BookOpen },
+  { to: '/media', labelKey: 'nav.media', icon: Headphones },
+  { to: '/library', labelKey: 'nav.library', icon: Library },
+  { to: '/community', labelKey: 'nav.community', icon: MessageSquareHeart },
+] as const;
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const { notice, clearNotice } = useMediaFocus();
+  const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  return (
+    <div className="flex min-h-full bg-canvas text-primary">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-accent focus:px-4 focus:py-2 focus:text-white"
+      >
+        {t('app.skipToContent')}
+      </a>
+
+      {/* Desktop left navigation rail */}
+      <aside
+        aria-label="Primary navigation"
+        className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface lg:flex"
+      >
+        <div className="border-b border-border px-5 py-4">
+          <h1 className="text-base font-bold tracking-tight">{t('app.name')}</h1>
+        </div>
+        <nav className="flex-1 space-y-1 p-3">
+          {PRIMARY_TABS.map(({ to, labelKey, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={to === '/'}
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+                  isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
+                }`
+              }
+            >
+              <Icon className="h-4 w-4" />
+              {t(labelKey)}
+            </NavLink>
+          ))}
+          <hr className="my-3 border-border" />
+          <NavLink
+            to="/notebook"
+            className={({ isActive }) =>
+              `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+                isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
+              }`
+            }
+          >
+            <NotebookPen className="h-4 w-4" />
+            {t('nav.notebook')}
+          </NavLink>
+          <NavLink
+            to="/settings"
+            className={({ isActive }) =>
+              `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+                isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
+              }`
+            }
+          >
+            <Settings className="h-4 w-4" />
+            {t('nav.settings')}
+          </NavLink>
+        </nav>
+      </aside>
+
+      {/* Main content column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-surface/95 px-4 backdrop-blur lg:px-6">
+          <span className="text-sm font-bold lg:hidden">{t('app.shortName')}</span>
+          <span className="hidden text-sm font-medium text-secondary lg:inline">
+            {t('app.name')} · Sprint 1 PWA Shell
+          </span>
+          <div className="flex items-center gap-1">
+            <NavLink
+              to="/notebook"
+              aria-label={t('nav.notebook')}
+              className="flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-canvas"
+            >
+              <NotebookPen className="h-5 w-5" />
+            </NavLink>
+            <NavLink
+              to="/settings"
+              aria-label={t('nav.settings')}
+              className="flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-canvas lg:hidden"
+            >
+              <Settings className="h-5 w-5" />
+            </NavLink>
+          </div>
+        </header>
+
+        {!online && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-2 bg-warning/15 px-4 py-2 text-xs font-medium text-warning"
+          >
+            <WifiOff className="h-4 w-4 shrink-0" />
+            <span>{t('app.offlineBanner')}</span>
+          </div>
+        )}
+
+        {notice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between bg-accent/10 px-4 py-2 text-xs font-medium text-accent"
+          >
+            <span>{notice}</span>
+            <button type="button" onClick={clearNotice} className="underline">
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 p-4 pb-36 lg:p-6 lg:pb-24">
+          {children}
+        </main>
+
+        {/* Persistent mini-player + mobile 5-tab bar */}
+        <div className="fixed bottom-0 left-0 right-0 z-30 lg:left-60">
+          <MiniPlayer />
+          <nav
+            aria-label="Mobile navigation"
+            className="grid grid-cols-5 border-t border-border bg-surface lg:hidden"
+          >
+            {PRIMARY_TABS.map(({ to, labelKey, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={to === '/'}
+                className={({ isActive }) =>
+                  `flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+                    isActive ? 'text-accent' : 'text-secondary'
+                  }`
+                }
+              >
+                <Icon className="h-5 w-5" />
+                <span>{t(labelKey)}</span>
+              </NavLink>
+            ))}
+          </nav>
+        </div>
+      </div>
+    </div>
+  );
+}
