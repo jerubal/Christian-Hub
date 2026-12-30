@@ -1,14 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import {
   getE2eeVaultMeta,
   hasBiometricPasskey,
   hasLocalPinLock,
   initializeE2eeVault,
   isPlatformBiometricAvailable,
+  loadE2eeVaultFromCloud,
   registerBiometricPasskey,
   removeLocalPinLock,
   setLocalPinLock,
+  syncE2eeVaultToCloud,
   unlockE2eeVault,
   verifyBiometricPasskey,
   verifyLocalPinLock,
@@ -85,6 +88,7 @@ interface PrivacyPanelProps {
 }
 
 export function NotebookPrivacyPanel({ e2eeKey, onE2eeKeyChange, onLockNow }: PrivacyPanelProps) {
+  const { authUser } = useAuth();
   const [pinEnabled, setPinEnabled] = useState(hasLocalPinLock());
   const [newPin, setNewPin] = useState('');
   const [pinMsg, setPinMsg] = useState<string | null>(null);
@@ -95,6 +99,14 @@ export function NotebookPrivacyPanel({ e2eeKey, onE2eeKeyChange, onLockNow }: Pr
   }, []);
 
   const [vaultMeta, setVaultMeta] = useState(() => getE2eeVaultMeta());
+
+  // Sync cross-device wrapped DEK metadata from user_e2ee_vaults (FR-NOT-06)
+  useEffect(() => {
+    if (!authUser?.id) return;
+    void loadE2eeVaultFromCloud(authUser.id).then((remote) => {
+      if (remote) setVaultMeta(remote);
+    });
+  }, [authUser?.id]);
   const [passphrase, setPassphrase] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
@@ -124,10 +136,15 @@ export function NotebookPrivacyPanel({ e2eeKey, onE2eeKeyChange, onLockNow }: Pr
     try {
       const res = await initializeE2eeVault(passphrase);
       setVaultMeta(res.meta);
+      await syncE2eeVaultToCloud(res.meta, authUser?.id);
       onE2eeKeyChange(res.dek);
       setRecoveryKeyShown(res.recoveryKey);
       setPassphrase('');
-      setVaultMsg('E2EE vault created & unlocked in memory. Save your recovery key below!');
+      setVaultMsg(
+        authUser?.id
+          ? 'E2EE vault created, synced to cloud vault metadata, and unlocked in memory. Save your recovery key below!'
+          : 'E2EE vault created & unlocked in memory. Save your recovery key below!'
+      );
     } catch (err) {
       setVaultErr(err instanceof Error ? err.message : 'Unable to create E2EE vault.');
     }

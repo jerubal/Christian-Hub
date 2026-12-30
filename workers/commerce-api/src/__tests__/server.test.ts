@@ -49,6 +49,31 @@ describe('commerce-api HTTP server router', () => {
     async revokeOrder() {
       entitledBooks.delete(BOOK_ID);
     },
+    async listUserSessions() {
+      return [
+        {
+          id: '55555555-5555-4555-8555-555555555555',
+          user_agent: 'Mozilla/5.0 Test Browser',
+          ip: '127.0.0.1',
+          created_at: '2026-12-30T10:00:00Z',
+          updated_at: '2026-12-30T12:00:00Z',
+          not_after: null,
+        },
+      ];
+    },
+    async postChatMessageAsUser({ roomId, body, isAnonymous }) {
+      return {
+        status: 201,
+        error: null,
+        message: {
+          id: '66666666-6666-4666-8666-666666666666',
+          room_id: roomId,
+          body,
+          is_anonymous: isAnonymous,
+          author_display: isAnonymous ? 'Anonymous' : 'Reader',
+        },
+      };
+    },
   };
 
   beforeAll(async () => {
@@ -185,7 +210,39 @@ describe('commerce-api HTTP server router', () => {
       headers: { Authorization: 'Bearer valid-jwt' },
     });
     expect(sessRes.status).toBe(200);
-    const sessJson = (await sessRes.json()) as { current: { user_id: string } };
+    const sessJson = (await sessRes.json()) as { current: { user_id: string }; sessions: unknown[] };
     expect(sessJson.current.user_id).toBe(USER_ID);
+    expect(sessJson.sessions).toHaveLength(1);
+  });
+
+  it('relays chat messages via server Broadcast route and protects admin sync trigger', async () => {
+    const roomId = '77777777-7777-4777-8777-777777777777';
+    const unauthChat = await fetch(`${baseUrl}/api/v1/chat/rooms/${roomId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: 'Peace be with you' }),
+    });
+    expect(unauthChat.status).toBe(401);
+
+    const chatRes = await fetch(`${baseUrl}/api/v1/chat/rooms/${roomId}/messages`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: 'Praying for you', is_anonymous: true }),
+    });
+    expect(chatRes.status).toBe(201);
+    const chatJson = (await chatRes.json()) as { message: { author_display: string } };
+    expect(chatJson.message.author_display).toBe('Anonymous');
+
+    const syncMember = await fetch(`${baseUrl}/api/v1/admin/youtube/trigger-sync`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-jwt' },
+    });
+    expect(syncMember.status).toBe(403);
+
+    const syncAdminUnconfigured = await fetch(`${baseUrl}/api/v1/admin/youtube/trigger-sync`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer admin-jwt' },
+    });
+    expect(syncAdminUnconfigured.status).toBe(501);
   });
 });

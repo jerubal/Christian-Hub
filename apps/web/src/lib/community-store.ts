@@ -186,6 +186,7 @@ export async function loadPublicRooms(): Promise<{
     const { data, error } = await supabase
       .from('chat_rooms')
       .select('id, slug, name, description, type, is_prayer_room, owner_id')
+      .is('video_id', null)
       .order('type', { ascending: true })
       .order('name', { ascending: true });
     if (!error && (data?.length ?? 0) > 0) {
@@ -204,6 +205,79 @@ export async function loadPublicRooms(): Promise<{
     }
   }
   return { rooms: [...SAMPLE_PUBLIC_ROOMS, ...readLocalGroups()], isSampleData: true };
+}
+
+export interface RoomMemberSummary {
+  user_id: string;
+  display_name: string;
+  role: string;
+  joined_at: string;
+}
+
+export async function getOrCreateVideoRoom(videoId: string): Promise<{ roomId: string | null; error: string | null }> {
+  if (!supabase || !/^[0-9a-f-]{36}$/i.test(videoId)) {
+    return { roomId: `video:${videoId}`, error: null };
+  }
+  const { data, error } = await supabase.rpc('get_or_create_video_room', { p_video_id: videoId });
+  if (error || !data) return { roomId: null, error: error?.message ?? 'Sign in to join video discussion.' };
+  return { roomId: String(data), error: null };
+}
+
+export async function listRoomMembers(roomId: string): Promise<RoomMemberSummary[]> {
+  if (!supabase || !/^[0-9a-f-]{36}$/i.test(roomId)) {
+    return [
+      {
+        user_id: 'demo-member',
+        display_name: 'Group Owner (Preview)',
+        role: 'owner',
+        joined_at: new Date().toISOString(),
+      },
+    ];
+  }
+  const { data, error } = await supabase.rpc('list_room_members', { p_room_id: roomId });
+  if (error || !data) return [];
+  return data as RoomMemberSummary[];
+}
+
+export async function removeRoomMember(roomId: string, userId: string): Promise<{ error: string | null }> {
+  if (!supabase || !/^[0-9a-f-]{36}$/i.test(roomId)) {
+    return { error: null };
+  }
+  const { error } = await supabase.rpc('remove_room_member', {
+    p_room_id: roomId,
+    p_user_id: userId,
+  });
+  return { error: error ? error.message : null };
+}
+
+export async function deletePrivateGroup(roomId: string): Promise<{ error: string | null }> {
+  if (!supabase || !/^[0-9a-f-]{36}$/i.test(roomId)) {
+    const remaining = readLocalGroups().filter((g) => g.id !== roomId);
+    localStorage.setItem(LOCAL_GROUPS_KEY, JSON.stringify(remaining));
+    return { error: null };
+  }
+  const { error } = await supabase.rpc('delete_private_group', { p_room_id: roomId });
+  return { error: error ? error.message : null };
+}
+
+export async function enqueueMentionNotifications(
+  roomId: string,
+  messageId: string,
+  body: string
+): Promise<void> {
+  if (!supabase || !/^[0-9a-f-]{36}$/i.test(roomId) || !/^[0-9a-f-]{36}$/i.test(messageId)) return;
+  const handles = Array.from(body.matchAll(/@([A-Za-z0-9_.-]{2,32})/g)).map((m) => m[1]!).slice(0, 5);
+  if (handles.length === 0) return;
+  await supabase.rpc('enqueue_mention_notifications', {
+    p_room_id: roomId,
+    p_message_id: messageId,
+    p_handles: handles,
+  });
+}
+
+export async function enqueuePrayerBatchNotification(messageId: string): Promise<void> {
+  if (!supabase || !/^[0-9a-f-]{36}$/i.test(messageId)) return;
+  await supabase.rpc('enqueue_prayer_batch_notification', { p_message_id: messageId });
 }
 
 export async function createPrivateGroup(input: {
@@ -359,6 +433,43 @@ export async function postRoomMessage(input: {
   }
 
   if (supabase && input.userId && /^[0-9a-f-]{36}$/i.test(input.roomId)) {
+    const apiBase = (import.meta.env.VITE_COMMERCE_API_BASE_URL as string | undefined)?.replace(/\/$/, '');
+    if (apiBase) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (token) {
+        try {
+          const relayRes = await fetch(
+            `${apiBase}/api/v1/chat/rooms/${encodeURIComponent(input.roomId)}/messages`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                body: input.body,
+                is_anonymous: input.isAnonymous,
+                card_type: input.cardType ?? null,
+                card_payload: finalCardPayload,
+              }),
+            }
+          );
+          if (relayRes.ok) {
+            const json = (await relayRes.json()) as { message: ChatMessagePublic };
+            void enqueueMentionNotifications(input.roomId, json.message.id, input.body);
+            return { message: json.message, error: null };
+          }
+          if (relayRes.status !== 404 && relayRes.status !== 501) {
+            const errJson = (await relayRes.json().catch(() => ({}))) as { error?: string };
+            return { message: null, error: errJson.error ?? `Unable to post (${relayRes.status}).` };
+          }
+        } catch {
+          // Fall through cleanly to direct RPC if relay is temporarily unreachable
+        }
+      }
+    }
+
     const { data: safeRow, error } = await supabase.rpc('post_chat_message_v2', {
       p_room_id: input.roomId,
       p_body: input.body,
@@ -371,6 +482,7 @@ export async function postRoomMessage(input: {
       return { message: null, error: error?.message ?? 'Unable to post message.' };
     }
     const safe = safeRow as ChatMessagePublic;
+    void enqueueMentionNotifications(input.roomId, safe.id, input.body);
     void supabase.channel(`room:${input.roomId}`).send({
       type: 'broadcast',
       event: 'message.created',
@@ -469,6 +581,7 @@ export async function togglePrayerAction(
   if (supabase && userId && /^[0-9a-f-]{36}$/i.test(msg.id)) {
     if (nextPrayed) {
       await supabase.from('prayer_actions').insert({ message_id: msg.id, user_id: userId });
+      void enqueuePrayerBatchNotification(msg.id);
     } else {
       await supabase.from('prayer_actions').delete().eq('message_id', msg.id).eq('user_id', userId);
     }

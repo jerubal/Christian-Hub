@@ -1,4 +1,5 @@
 import { isValidPinCode } from '@christian-hub/shared';
+import { supabase } from './supabase';
 
 // ----------------------------------------------------------------------------
 // Helpers (browser-native Web Crypto API — zero external crypto deps)
@@ -212,6 +213,42 @@ export function getE2eeVaultMeta(): E2eeVaultMeta | null {
   } catch {
     return null;
   }
+}
+
+export async function syncE2eeVaultToCloud(meta: E2eeVaultMeta, userId?: string | null): Promise<{ error: string | null }> {
+  if (!supabase || !userId) return { error: null };
+  const { error } = await supabase.from('user_e2ee_vaults').upsert(
+    {
+      user_id: userId,
+      kdf: meta.kdf,
+      iterations: meta.iterations,
+      salt_b64: meta.salt_b64,
+      wrapped_dek_b64: meta.wrapped_dek_b64,
+      wrap_iv_b64: meta.wrap_iv_b64,
+      recovery_salt_b64: meta.recovery_salt_b64,
+      recovery_wrapped_dek_b64: meta.recovery_wrapped_dek_b64,
+      recovery_wrap_iv_b64: meta.recovery_wrap_iv_b64,
+    },
+    { onConflict: 'user_id' }
+  );
+  return { error: error ? error.message : null };
+}
+
+export async function loadE2eeVaultFromCloud(userId?: string | null): Promise<E2eeVaultMeta | null> {
+  if (!supabase || !userId) return getE2eeVaultMeta();
+  const { data, error } = await supabase
+    .from('user_e2ee_vaults')
+    .select('kdf, iterations, salt_b64, wrapped_dek_b64, wrap_iv_b64, recovery_salt_b64, recovery_wrapped_dek_b64, recovery_wrap_iv_b64')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error || !data) return getE2eeVaultMeta();
+  const meta = data as E2eeVaultMeta;
+  try {
+    localStorage.setItem(E2EE_VAULT_KEY, JSON.stringify(meta));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return meta;
 }
 
 export function formatRecoveryKey(rawBytes: Uint8Array): string {

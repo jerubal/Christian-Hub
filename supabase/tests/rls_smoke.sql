@@ -5,7 +5,7 @@
 
 begin;
 
-select plan(16);
+select plan(20);
 
 -- 1. Every public table must have RLS enabled
 select is(
@@ -107,6 +107,30 @@ select ok(
 select ok(
   not has_function_privilege('authenticated', 'public.purge_expired_deletions()', 'EXECUTE'),
   'authenticated role cannot execute purge_expired_deletions'
+);
+
+-- 17. Per-video room RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.get_or_create_video_room(uuid)', 'EXECUTE'),
+  'anon role cannot execute get_or_create_video_room'
+);
+
+-- 18. Session listing RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.list_my_sessions()', 'EXECUTE'),
+  'anon role cannot execute list_my_sessions'
+);
+
+-- 19. Sanction lift RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.lift_sanction(uuid, text)', 'EXECUTE'),
+  'anon role cannot execute lift_sanction'
+);
+
+-- 20. Group member removal RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.remove_room_member(uuid, uuid)', 'EXECUTE'),
+  'anon role cannot execute remove_room_member'
 );
 
 select * from finish();

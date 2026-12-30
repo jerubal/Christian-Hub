@@ -125,6 +125,31 @@ function createSupabaseStore(): SyncStore {
   };
 }
 
+async function persistSyncTelemetry(result: {
+  channels_checked: number;
+  videos_upserted: number;
+  videos_deactivated: number;
+  quota: { used_units: number; max_units: number };
+}, errorMessage: string | null): Promise<void> {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return;
+  try {
+    const supabase = createClient(url, key, { auth: { persistSession: false } });
+    await supabase.from('youtube_sync_runs').insert({
+      mode: 'live',
+      channels_checked: result.channels_checked,
+      videos_upserted: result.videos_upserted,
+      videos_deactivated: result.videos_deactivated,
+      quota_used: result.quota.used_units,
+      quota_limit: result.quota.max_units,
+      error_message: errorMessage,
+    });
+  } catch {
+    // Non-fatal if migration 0007 has not been applied yet
+  }
+}
+
 async function main() {
   const isDryRun = process.argv.includes('--dry-run');
   const maxUnits = Number(process.env.YOUTUBE_SYNC_MAX_DAILY_UNITS ?? 8000);
@@ -135,8 +160,26 @@ async function main() {
     : new FetchYouTubeApiClient(process.env.YOUTUBE_API_KEY ?? '', quota);
   const store = isDryRun ? createDryRunStore() : createSupabaseStore();
 
-  const result = await runYouTubeSync(client, store, quota);
-  console.log(JSON.stringify({ mode: isDryRun ? 'dry-run' : 'live', ...result }, null, 2));
+  try {
+    const result = await runYouTubeSync(client, store, quota);
+    if (!isDryRun) {
+      await persistSyncTelemetry(result, null);
+    }
+    console.log(JSON.stringify({ mode: isDryRun ? 'dry-run' : 'live', ...result }, null, 2));
+  } catch (err) {
+    if (!isDryRun) {
+      await persistSyncTelemetry(
+        {
+          channels_checked: 0,
+          videos_upserted: 0,
+          videos_deactivated: 0,
+          quota: quota.getSummary(),
+        },
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+    throw err;
+  }
 }
 
 main().catch((err) => {

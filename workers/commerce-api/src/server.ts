@@ -15,6 +15,8 @@ import {
 import {
   SupabaseCommerceStore,
   type OrderCheckoutDetails,
+  type PostedChatMessageResult,
+  type UserSessionSummary,
   type VerifiedAuthUser,
 } from './supabase-store.js';
 
@@ -24,6 +26,15 @@ export interface HttpCommerceStore extends CommerceStore {
   verifyBearerToken(authHeader: string | undefined): Promise<VerifiedAuthUser | null>;
   getUserRole(userId: string): Promise<string>;
   getOrderForUser(orderId: string, userId: string): Promise<OrderCheckoutDetails | null>;
+  listUserSessions?(userJwt: string): Promise<UserSessionSummary[]>;
+  postChatMessageAsUser?(input: {
+    userJwt: string;
+    roomId: string;
+    body: string;
+    isAnonymous: boolean;
+    cardType?: string | null;
+    cardPayload?: Record<string, unknown> | null;
+  }): Promise<PostedChatMessageResult>;
 }
 
 export interface ServerDeps {
@@ -36,6 +47,8 @@ export interface ServerDeps {
   stripeWebhookSecret: string;
   chapaSecretKey: string;
   chapaWebhookSecret: string;
+  githubSyncToken?: string;
+  githubRepo?: string;
   createStripeSession?: typeof createStripeCheckoutSession;
   createChapaSession?: typeof createChapaCheckoutSession;
 }
@@ -258,13 +271,17 @@ export function createRequestHandler(deps: ServerDeps) {
         return;
       }
 
-      // 6. Current session metadata endpoint (FR-AUTH-02; never exposes bearer token)
+      // 6. Current + multi-device session listing endpoint (FR-AUTH-02; never exposes bearer token)
       if (method === 'GET' && path === '/api/v1/me/sessions') {
         const user = await deps.store.verifyBearerToken(req.headers.authorization);
         if (!user) {
           writeJson(res, 401, { error: 'UNAUTHENTICATED' }, corsOrigin);
           return;
         }
+        const userJwt = String(req.headers.authorization ?? '').slice(7).trim();
+        const sessions = deps.store.listUserSessions
+          ? await deps.store.listUserSessions(userJwt)
+          : [];
         writeJson(
           res,
           200,
@@ -274,10 +291,93 @@ export function createRequestHandler(deps: ServerDeps) {
               email: user.email,
               user_agent: String(req.headers['user-agent'] ?? 'unknown').slice(0, 160),
             },
+            sessions,
             note: 'Global and other-device revocation use Supabase Auth signOut({ scope }).',
           },
           corsOrigin
         );
+        return;
+      }
+
+      // 7. Server-emitted Broadcast chat relay (FR-CHT-01, FR-CHT-05)
+      const chatMatch = /^\/api\/v1\/chat\/rooms\/([^/]+)\/messages$/.exec(path);
+      if (method === 'POST' && chatMatch) {
+        const roomId = decodeURIComponent(chatMatch[1] ?? '');
+        if (!UUID_REGEX.test(roomId)) {
+          writeJson(res, 400, { error: 'INVALID_ROOM_ID' }, corsOrigin);
+          return;
+        }
+        const user = await deps.store.verifyBearerToken(req.headers.authorization);
+        if (!user) {
+          writeJson(res, 401, { error: 'UNAUTHENTICATED' }, corsOrigin);
+          return;
+        }
+        if (!deps.store.postChatMessageAsUser) {
+          writeJson(res, 501, { error: 'CHAT_RELAY_UNAVAILABLE' }, corsOrigin);
+          return;
+        }
+        const raw = await readRawBody(req);
+        const body = JSON.parse(raw || '{}') as {
+          body?: string;
+          is_anonymous?: boolean;
+          card_type?: string | null;
+          card_payload?: Record<string, unknown> | null;
+        };
+        const userJwt = String(req.headers.authorization ?? '').slice(7).trim();
+        const posted = await deps.store.postChatMessageAsUser({
+          userJwt,
+          roomId,
+          body: String(body.body ?? ''),
+          isAnonymous: Boolean(body.is_anonymous),
+          cardType: body.card_type ?? null,
+          cardPayload: body.card_payload ?? null,
+        });
+        if (!posted.message) {
+          writeJson(res, posted.status, { error: posted.error ?? 'CHAT_POST_FAILED' }, corsOrigin);
+          return;
+        }
+        writeJson(res, 201, { message: posted.message }, corsOrigin);
+        return;
+      }
+
+      // 8. Admin-only manual YouTube sync trigger via GitHub workflow_dispatch (FR-ADM-01)
+      if (method === 'POST' && path === '/api/v1/admin/youtube/trigger-sync') {
+        const user = await deps.store.verifyBearerToken(req.headers.authorization);
+        if (!user) {
+          writeJson(res, 401, { error: 'UNAUTHENTICATED' }, corsOrigin);
+          return;
+        }
+        const role = await deps.store.getUserRole(user.id);
+        if (role !== 'admin') {
+          writeJson(res, 403, { error: 'FORBIDDEN' }, corsOrigin);
+          return;
+        }
+        if (!deps.githubSyncToken || !deps.githubRepo) {
+          writeJson(
+            res,
+            501,
+            { error: 'GITHUB_SYNC_NOT_CONFIGURED', message: 'Set GITHUB_SYNC_TOKEN and GITHUB_REPO env vars to trigger remote workflow dispatch.' },
+            corsOrigin
+          );
+          return;
+        }
+        const dispatchRes = await fetch(
+          `https://api.github.com/repos/${deps.githubRepo}/actions/workflows/youtube-sync.yml/dispatches`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${deps.githubSyncToken}`,
+              Accept: 'application/vnd.github+json',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ ref: 'main' }),
+          }
+        );
+        if (!dispatchRes.ok) {
+          writeJson(res, 502, { error: 'DISPATCH_FAILED', status: dispatchRes.status }, corsOrigin);
+          return;
+        }
+        writeJson(res, 202, { ok: true, triggered: true }, corsOrigin);
         return;
       }
 
@@ -326,6 +426,8 @@ function startServerFromEnv() {
     stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
     chapaSecretKey: process.env.CHAPA_SECRET_KEY ?? '',
     chapaWebhookSecret: process.env.CHAPA_WEBHOOK_SECRET ?? '',
+    githubSyncToken: process.env.GITHUB_SYNC_TOKEN,
+    githubRepo: process.env.GITHUB_REPO,
   });
 
   const server = createServer((req, res) => {

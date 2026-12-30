@@ -60,6 +60,32 @@ interface CatalogDraftRow {
   is_published: boolean;
 }
 
+interface SyncRunRow {
+  id: string;
+  channels_checked: number;
+  videos_upserted: number;
+  quota_used: number;
+  quota_limit: number;
+  error_message: string | null;
+  ran_at: string;
+}
+
+interface YouTubeVideoAdminRow {
+  id: string;
+  title: string;
+  category: string;
+  hidden_by_admin: boolean;
+  embed_error_count: number;
+}
+
+interface ActiveSanctionRow {
+  id: string;
+  type: 'mute' | 'ban';
+  reason: string;
+  expires_at: string | null;
+  created_at: string;
+}
+
 export function AdminConsolePage() {
   const { role, authUser } = useAuth();
   const isAdmin = role === 'admin';
@@ -78,17 +104,25 @@ export function AdminConsolePage() {
   const [catalogRows, setCatalogRows] = useState<CatalogDraftRow[]>([]);
   const [catalogKind, setCatalogKind] = useState<CatalogDraftRow['kind']>('audio_track');
 
-  // YouTube channels state (FR-ADM-01)
+  // YouTube channels, quota telemetry & video moderation state (FR-ADM-01)
   const [channels, setChannels] = useState<ChannelRow[]>([]);
+  const [syncRuns, setSyncRuns] = useState<SyncRunRow[]>([]);
+  const [ytVideos, setYtVideos] = useState<YouTubeVideoAdminRow[]>([]);
   const [newChannelId, setNewChannelId] = useState('');
   const [newChannelName, setNewChannelName] = useState('');
   const [newChannelCat, setNewChannelCat] = useState('preaching');
 
-  // Catalog upload validation state (FR-ADM-02, 03)
+  // Active Sanctions state (FR-ADM-04)
+  const [activeSanctions, setActiveSanctions] = useState<ActiveSanctionRow[]>([]);
+
+  // Catalog upload validation & real R2 quarantine upload state (FR-ADM-02, 03)
   const [mediaKind, setMediaKind] = useState<'audio' | 'pdf'>('pdf');
   const [mediaTitle, setMediaTitle] = useState('');
+  const [mediaAuthor, setMediaAuthor] = useState('');
   const [mediaMime, setMediaMime] = useState('application/pdf');
   const [mediaSizeMb, setMediaSizeMb] = useState('4.5');
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
+  const [mediaSha256, setMediaSha256] = useState<string>('');
   const [licenseType, setLicenseType] = useState<LicenseType | ''>('');
   const [attribution, setAttribution] = useState('');
   const [uploadErrors, setUploadErrors] = useState<string[]>([]);
@@ -127,12 +161,37 @@ export function AdminConsolePage() {
 
   const loadChannels = useCallback(async () => {
     if (!supabase || !isAdmin) return;
-    const { data, error: err } = await supabase
-      .from('youtube_channels')
-      .select('id, youtube_channel_id, name, default_category, is_active, sync_error_count, last_synced_at')
-      .order('name', { ascending: true });
-    if (!err && data) setChannels(data as ChannelRow[]);
+    const [chRes, runRes, vidRes] = await Promise.all([
+      supabase
+        .from('youtube_channels')
+        .select('id, youtube_channel_id, name, default_category, is_active, sync_error_count, last_synced_at')
+        .order('name', { ascending: true }),
+      supabase
+        .from('youtube_sync_runs')
+        .select('id, channels_checked, videos_upserted, quota_used, quota_limit, error_message, ran_at')
+        .order('ran_at', { ascending: false })
+        .limit(10),
+      supabase
+        .from('youtube_videos')
+        .select('id, title, category, hidden_by_admin, embed_error_count')
+        .order('published_at', { ascending: false })
+        .limit(30),
+    ]);
+    if (!chRes.error && chRes.data) setChannels(chRes.data as ChannelRow[]);
+    if (!runRes.error && runRes.data) setSyncRuns(runRes.data as SyncRunRow[]);
+    if (!vidRes.error && vidRes.data) setYtVideos(vidRes.data as YouTubeVideoAdminRow[]);
   }, [isAdmin]);
+
+  const loadSanctions = useCallback(async () => {
+    if (!supabase) return;
+    const { data, error: err } = await supabase
+      .from('user_sanctions')
+      .select('id, type, reason, expires_at, created_at')
+      .is('lifted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (!err && data) setActiveSanctions(data as ActiveSanctionRow[]);
+  }, []);
 
   const loadAudit = useCallback(async () => {
     if (!supabase || !isAdmin) return;
@@ -173,12 +232,13 @@ export function AdminConsolePage() {
 
   useEffect(() => {
     void loadReports();
+    void loadSanctions();
     if (isAdmin) {
       void loadChannels();
       void loadOrders();
       void loadAudit();
     }
-  }, [isAdmin, loadReports, loadChannels, loadOrders, loadAudit]);
+  }, [isAdmin, loadReports, loadSanctions, loadChannels, loadOrders, loadAudit]);
 
   const resolveReport = async (reportId: string, status: 'resolved' | 'dismissed') => {
     setError(null);
@@ -325,6 +385,195 @@ export function AdminConsolePage() {
       setNotice('Channel added to whitelist for the next scheduled sync.');
       void loadChannels();
     }
+  };
+
+  const handleLiftSanction = async (sanctionId: string) => {
+    setError(null);
+    if (!supabase) return;
+    const { error: err } = await supabase.rpc('lift_sanction', {
+      p_sanction_id: sanctionId,
+      p_reason: 'Lifted from moderation console',
+    });
+    if (err) setError(err.message);
+    else {
+      setNotice('Sanction lifted and logged to admin_audit_logs.');
+      void loadSanctions();
+      void loadAudit();
+    }
+  };
+
+  const handleFileSelect = async (file: File | null) => {
+    setMediaFile(file);
+    setMediaSha256('');
+    if (!file) return;
+    setMediaMime(file.type || (mediaKind === 'pdf' ? 'application/pdf' : 'audio/mp4'));
+    setMediaSizeMb((file.size / (1024 * 1024)).toFixed(2));
+    if (!mediaTitle.trim()) {
+      setMediaTitle(file.name.replace(/\.[^.]+$/, ''));
+    }
+    const buf = await file.arrayBuffer();
+    const digest = await crypto.subtle.digest('SHA-256', buf);
+    const hex = Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    setMediaSha256(hex);
+  };
+
+  const handleUploadToQuarantine = async () => {
+    setError(null);
+    setNotice(null);
+    if (!mediaFile) {
+      setError('Select a PDF or audio file first.');
+      return;
+    }
+    const check = validateMediaUploadMeta({
+      kind: mediaKind,
+      mimeType: mediaMime,
+      sizeBytes: mediaFile.size,
+      licenseType,
+      attribution,
+    });
+    setUploadErrors(check.errors);
+    if (!check.valid) return;
+
+    const apiBase = (import.meta.env.VITE_COMMERCE_API_BASE_URL as string | undefined)?.replace(/\/$/, '');
+    if (!apiBase || !supabase) {
+      setNotice(
+        `Checksum SHA-256 verified (${mediaSha256.slice(0, 12)}…). Configure VITE_COMMERCE_API_BASE_URL to upload to R2 quarantine/.`
+      );
+      return;
+    }
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) return;
+
+    const urlRes = await fetch(`${apiBase}/api/v1/admin/media/upload-url`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        kind: mediaKind,
+        content_type: mediaMime,
+        size_bytes: mediaFile.size,
+      }),
+    });
+    if (!urlRes.ok) {
+      setError(`Failed to request quarantine upload URL (${urlRes.status}).`);
+      return;
+    }
+    const signed = (await urlRes.json()) as { url: string; object_key: string };
+    const putRes = await fetch(signed.url, {
+      method: 'PUT',
+      headers: { 'Content-Type': mediaMime },
+      body: mediaFile,
+    });
+    if (!putRes.ok) {
+      setError(`R2 PUT upload failed (${putRes.status}).`);
+      return;
+    }
+    setNotice(`Uploaded to R2 quarantine key: ${signed.object_key} (SHA-256: ${mediaSha256.slice(0, 16)}…).`);
+  };
+
+  const handleSaveCatalogEntry = async () => {
+    if (!mediaTitle.trim() || !licenseType || attribution.trim().length < 3) {
+      setError('Fill Title, Rights/License, and Attribution above before creating a catalog entry.');
+      return;
+    }
+    setError(null);
+    const cleanTitle = mediaTitle.trim();
+    const objKey = `quarantine/${catalogKind}/${crypto.randomUUID()}`;
+
+    if (supabase && isAdmin) {
+      let insertErr: { message: string } | null = null;
+      if (catalogKind === 'audio_track') {
+        const res = await supabase.from('audio_tracks').insert({
+          title: cleanTitle,
+          speaker_or_artist: mediaAuthor.trim() || 'Guest Speaker',
+          category: 'sermon',
+          duration_sec: 1800,
+          r2_object_key: objKey,
+          mime_type: mediaMime,
+          license_type: licenseType,
+          attribution: attribution.trim(),
+          is_published: false,
+        });
+        insertErr = res.error;
+      } else if (catalogKind === 'playlist') {
+        const res = await supabase.from('playlists').insert({
+          is_curated: true,
+          title: cleanTitle,
+          description: attribution.trim(),
+        });
+        insertErr = res.error;
+      } else if (catalogKind === 'reading_plan') {
+        const res = await supabase.from('reading_plans').insert({
+          title: cleanTitle,
+          description: attribution.trim(),
+          duration_days: 7,
+          is_published: false,
+        });
+        insertErr = res.error;
+      } else {
+        const res = await supabase.from('books').insert({
+          title: cleanTitle,
+          author: mediaAuthor.trim() || 'Public Domain',
+          category: 'Devotional',
+          language: 'en',
+          description: attribution.trim(),
+          r2_object_key: objKey,
+          page_count: 1,
+          has_text_layer: true,
+          is_free: true,
+          price_cents: 0,
+          currency: 'USD',
+          license_type: licenseType,
+          attribution: attribution.trim(),
+          is_published: false,
+        });
+        insertErr = res.error;
+      }
+      if (insertErr) {
+        setError(insertErr.message);
+        return;
+      }
+      setNotice(`Saved draft ${catalogKind.replace('_', ' ')} "${cleanTitle}" to Supabase.`);
+      return;
+    }
+
+    setCatalogRows((prev) => [
+      {
+        id: crypto.randomUUID(),
+        kind: catalogKind,
+        title: cleanTitle,
+        license_type: licenseType,
+        attribution: attribution.trim(),
+        is_published: false,
+      },
+      ...prev,
+    ]);
+    setNotice(`Staged draft ${catalogKind.replace('_', ' ')} "${cleanTitle}" locally (preview mode).`);
+  };
+
+  const handleTriggerYouTubeSync = async () => {
+    setError(null);
+    setNotice(null);
+    const apiBase = (import.meta.env.VITE_COMMERCE_API_BASE_URL as string | undefined)?.replace(/\/$/, '');
+    if (!apiBase || !supabase) {
+      setNotice('Configure VITE_COMMERCE_API_BASE_URL + GITHUB_SYNC_TOKEN to trigger manual sync.');
+      return;
+    }
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) return;
+    const res = await fetch(`${apiBase}/api/v1/admin/youtube/trigger-sync`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const json = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+    if (!res.ok) setError(json.message ?? json.error ?? `Trigger failed (${res.status}).`);
+    else setNotice('Manual YouTube sync workflow dispatched.');
   };
 
   const handleValidateUpload = (e: FormEvent) => {
@@ -534,6 +783,40 @@ export function AdminConsolePage() {
               ))}
             </div>
           )}
+
+          {/* Active Sanctions & Lift (FR-ADM-04) */}
+          <div className="space-y-2 border-t border-border pt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-secondary">
+              Active Sanctions ({activeSanctions.length})
+            </h4>
+            {activeSanctions.length === 0 ? (
+              <p className="text-xs text-secondary">No active mutes or bans.</p>
+            ) : (
+              activeSanctions.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-canvas px-3 py-2 text-xs"
+                >
+                  <div>
+                    <span className="font-semibold uppercase text-danger">{s.type}</span> · {s.reason}
+                    {s.expires_at && (
+                      <span className="text-secondary">
+                        {' '}
+                        (until {new Date(s.expires_at).toLocaleString()})
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleLiftSanction(s.id)}
+                    className="rounded border border-answered/50 px-2.5 py-1 font-semibold text-answered hover:bg-answered/10"
+                  >
+                    Lift Sanction
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
         </section>
       )}
 
@@ -587,13 +870,43 @@ export function AdminConsolePage() {
       {/* YOUTUBE WHITELIST (FR-ADM-01) */}
       {tab === 'youtube' && isAdmin && (
         <section className="space-y-4 rounded-xl border border-border bg-surface p-4">
-          <div className="space-y-1">
-            <h3 className="text-sm font-semibold">YouTube Channel Whitelist &amp; Quota</h3>
-            <p className="text-xs text-secondary">
-              Free tier: 10,000 units/day (`search.list` forbidden per `ADR-0003`; 50 channels × 4
-              syncs/day ≈ 240–600 units/day).
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold">YouTube Channel Whitelist &amp; Quota</h3>
+              <p className="text-xs text-secondary">
+                Free tier: 10,000 units/day (`search.list` forbidden per `ADR-0003`; 50 channels × 4
+                syncs/day ≈ 240–600 units/day).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleTriggerYouTubeSync()}
+              className="rounded-lg border border-accent px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/10"
+            >
+              Trigger Sync Now
+            </button>
           </div>
+
+          {syncRuns.length > 0 && (() => {
+            const latest = syncRuns[0]!;
+            const pct = Math.min(100, Math.round((latest.quota_used / 10000) * 100));
+            return (
+              <div className="space-y-1.5 rounded-lg border border-border bg-canvas p-3 text-xs">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span className="font-semibold">
+                    Latest Sync: {latest.channels_checked} channels · {latest.videos_upserted} videos upserted
+                  </span>
+                  <span className="tabular-nums text-secondary">
+                    Quota: {latest.quota_used} / 10,000 units ({pct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-surface">
+                  <div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} />
+                </div>
+                {latest.error_message && <p className="text-danger">{latest.error_message}</p>}
+              </div>
+            );
+          })()}
           <form onSubmit={handleAddChannel} className="grid gap-2 sm:grid-cols-4">
             <input
               type="text"
@@ -658,6 +971,59 @@ export function AdminConsolePage() {
               ))}
             </div>
           )}
+
+          {ytVideos.length > 0 && (
+            <div className="space-y-2 border-t border-border pt-4">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-secondary">
+                Synced Videos Moderation &amp; Category Override
+              </h4>
+              {ytVideos.map((v) => (
+                <div
+                  key={v.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-canvas px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className={`truncate font-semibold ${v.hidden_by_admin ? 'line-through text-secondary' : 'text-primary'}`}>
+                      {v.title}
+                    </p>
+                    <p className="text-secondary">Embed errors: {v.embed_error_count}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label={`Category for ${v.title}`}
+                      value={v.category}
+                      onChange={async (e) => {
+                        if (!supabase) return;
+                        const nextCat = e.target.value;
+                        await supabase.from('youtube_videos').update({ category: nextCat }).eq('id', v.id);
+                        setYtVideos((prev) => prev.map((row) => (row.id === v.id ? { ...row, category: nextCat } : row)));
+                      }}
+                      className="rounded border border-border bg-surface px-2 py-1 text-xs"
+                    >
+                      <option value="daily_fresh">daily_fresh</option>
+                      <option value="preaching">preaching</option>
+                      <option value="worship">worship</option>
+                      <option value="short_clip">short_clip</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!supabase) return;
+                        const nextHidden = !v.hidden_by_admin;
+                        await supabase.from('youtube_videos').update({ hidden_by_admin: nextHidden }).eq('id', v.id);
+                        setYtVideos((prev) => prev.map((row) => (row.id === v.id ? { ...row, hidden_by_admin: nextHidden } : row)));
+                      }}
+                      className={`rounded border px-2 py-1 font-semibold ${
+                        v.hidden_by_admin ? 'border-answered/40 text-answered' : 'border-danger/40 text-danger'
+                      }`}
+                    >
+                      {v.hidden_by_admin ? 'Unhide' : 'Hide'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -694,6 +1060,30 @@ export function AdminConsolePage() {
                 value={mediaTitle}
                 onChange={(e) => setMediaTitle(e.target.value)}
                 placeholder="Book or sermon title"
+                className="w-full rounded-lg border border-border bg-canvas px-3 py-2"
+              />
+            </label>
+            <label className="block space-y-1 text-xs sm:col-span-2">
+              <span className="text-secondary">Select Asset File (computes SHA-256 client-side)</span>
+              <input
+                type="file"
+                accept={mediaKind === 'pdf' ? 'application/pdf' : 'audio/*'}
+                onChange={(e) => void handleFileSelect(e.target.files?.[0] ?? null)}
+                className="w-full rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs"
+              />
+              {mediaSha256 && (
+                <span className="block font-mono text-[10px] text-answered">
+                  SHA-256: {mediaSha256}
+                </span>
+              )}
+            </label>
+            <label className="block space-y-1 text-xs">
+              <span className="text-secondary">Speaker / Author</span>
+              <input
+                type="text"
+                value={mediaAuthor}
+                onChange={(e) => setMediaAuthor(e.target.value)}
+                placeholder="Author or speaker name"
                 className="w-full rounded-lg border border-border bg-canvas px-3 py-2"
               />
             </label>
@@ -749,9 +1139,18 @@ export function AdminConsolePage() {
             </ul>
           )}
 
-          <button type="submit" className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white">
-            Validate Ingestion Metadata
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white">
+              Validate Ingestion Metadata
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleUploadToQuarantine()}
+              className="rounded-lg border border-accent px-4 py-2 text-xs font-semibold text-accent hover:bg-accent/10"
+            >
+              Upload to R2 Quarantine
+            </button>
+          </div>
         </form>
 
         <section className="space-y-3 rounded-xl border border-border bg-surface p-4 text-xs">
@@ -769,28 +1168,10 @@ export function AdminConsolePage() {
             </select>
             <button
               type="button"
-              onClick={() => {
-                if (!mediaTitle.trim() || !licenseType || attribution.trim().length < 3) {
-                  setError('Fill Title, Rights/License, and Attribution above before staging a catalog entry.');
-                  return;
-                }
-                setError(null);
-                setCatalogRows((prev) => [
-                  {
-                    id: crypto.randomUUID(),
-                    kind: catalogKind,
-                    title: mediaTitle.trim(),
-                    license_type: licenseType,
-                    attribution: attribution.trim(),
-                    is_published: false,
-                  },
-                  ...prev,
-                ]);
-                setNotice(`Staged draft ${catalogKind.replace('_', ' ')} "${mediaTitle.trim()}" with license ${licenseType}.`);
-              }}
+              onClick={() => void handleSaveCatalogEntry()}
               className="rounded-lg border border-accent px-3 py-1.5 font-semibold text-accent"
             >
-              + Stage Draft Entry
+              + Create Catalog Draft
             </button>
           </div>
           {catalogRows.length === 0 ? (

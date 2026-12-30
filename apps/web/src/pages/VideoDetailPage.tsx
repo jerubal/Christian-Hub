@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   deleteRoomMessage,
+  getOrCreateVideoRoom,
   loadRoomMessages,
   postRoomMessage,
 } from '../lib/community-store';
@@ -44,7 +45,27 @@ export function VideoDetailPage() {
   const [comments, setComments] = useState<ChatMessagePublic[]>([]);
   const [commentInput, setCommentInput] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
-  const threadRoomId = video ? `video:${video.id}` : '';
+  const [threadRoomId, setThreadRoomId] = useState<string>('');
+
+  // Resolve live Supabase UUID video room via get_or_create_video_room RPC (FR-YT-04)
+  useEffect(() => {
+    if (!video || panelTab !== 'discussion') return;
+    let active = true;
+    void getOrCreateVideoRoom(video.id).then((res) => {
+      if (!active) return;
+      if (res.roomId) {
+        setThreadRoomId(res.roomId);
+        void loadRoomMessages(res.roomId, 40).then((rows) => {
+          if (active) setComments(rows);
+        });
+      } else if (res.error) {
+        setCommentError(res.error);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [video, panelTab]);
 
   useEffect(() => {
     let active = true;
@@ -63,11 +84,7 @@ export function VideoDetailPage() {
     };
   }, [id]);
 
-  // Load per-video app-native discussion thread (FR-YT-04)
-  useEffect(() => {
-    if (!threadRoomId || panelTab !== 'discussion') return;
-    void loadRoomMessages(threadRoomId, 40).then(setComments);
-  }, [threadRoomId, panelTab]);
+  // Remove legacy unconditional local-only thread loader (resolved above via RPC)
 
   const handlePostComment = async (e: FormEvent) => {
     e.preventDefault();

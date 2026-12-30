@@ -22,6 +22,21 @@ export interface OrderCheckoutDetails {
   status: string;
 }
 
+export interface UserSessionSummary {
+  id: string;
+  user_agent: string | null;
+  ip: string | null;
+  created_at: string;
+  updated_at: string;
+  not_after: string | null;
+}
+
+export interface PostedChatMessageResult {
+  message: Record<string, unknown> | null;
+  error: string | null;
+  status: number;
+}
+
 export class SupabaseCommerceStore implements CommerceStore {
   private readonly baseUrl: string;
 
@@ -172,5 +187,77 @@ export class SupabaseCommerceStore implements CommerceStore {
       const errText = await res.text();
       throw new Error(`revoke_paid_order RPC failed (${res.status}): ${errText}`);
     }
+  }
+
+  /**
+   * Lists the authenticated user's own sessions via list_my_sessions RPC using their JWT.
+   */
+  async listUserSessions(userJwt: string): Promise<UserSessionSummary[]> {
+    const res = await fetch(`${this.baseUrl}/rest/v1/rpc/list_my_sessions`, {
+      method: 'POST',
+      headers: {
+        apikey: this.cfg.anonKey,
+        Authorization: `Bearer ${userJwt}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    if (!res.ok) return [];
+    return (await res.json()) as UserSessionSummary[];
+  }
+
+  /**
+   * Posts a message using the user's own JWT (preserving auth.uid() & RLS) and
+   * emits an authoritative Broadcast event via service_role (FR-CHT-01).
+   */
+  async postChatMessageAsUser(input: {
+    userJwt: string;
+    roomId: string;
+    body: string;
+    isAnonymous: boolean;
+    cardType?: string | null;
+    cardPayload?: Record<string, unknown> | null;
+  }): Promise<PostedChatMessageResult> {
+    const rpcRes = await fetch(`${this.baseUrl}/rest/v1/rpc/post_chat_message_v2`, {
+      method: 'POST',
+      headers: {
+        apikey: this.cfg.anonKey,
+        Authorization: `Bearer ${input.userJwt}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        p_room_id: input.roomId,
+        p_body: input.body,
+        p_is_anonymous: input.isAnonymous,
+        p_card_type: input.cardType ?? null,
+        p_card_payload: input.cardPayload ?? null,
+      }),
+    });
+
+    if (!rpcRes.ok) {
+      const errText = await rpcRes.text();
+      const status = errText.includes('RATE_LIMITED') ? 429 : rpcRes.status >= 400 && rpcRes.status < 500 ? 400 : 500;
+      return { message: null, error: errText, status };
+    }
+
+    const safeMsg = (await rpcRes.json()) as Record<string, unknown>;
+    // Server-side authoritative Broadcast emission
+    await fetch(`${this.baseUrl}/realtime/v1/api/broadcast`, {
+      method: 'POST',
+      headers: this.serviceHeaders(),
+      body: JSON.stringify({
+        messages: [
+          {
+            topic: `realtime:room:${input.roomId}`,
+            event: 'message.created',
+            payload: { ...safeMsg, is_mine: false, has_prayed: false },
+          },
+        ],
+      }),
+    }).catch(() => {
+      // Non-fatal if realtime HTTP broadcast is temporarily unreachable
+    });
+
+    return { message: safeMsg, error: null, status: 201 };
   }
 }

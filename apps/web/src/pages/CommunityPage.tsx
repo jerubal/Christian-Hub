@@ -13,6 +13,7 @@ import {
   Share2,
   Shield,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -32,18 +33,22 @@ import { useAuth } from '../context/AuthContext';
 import {
   computeUnreadCount,
   createPrivateGroup,
+  deletePrivateGroup,
   deleteRoomMessage,
   editRoomMessage,
   generateGroupInviteCode,
   joinGroupByCode,
+  listRoomMembers,
   loadPublicRooms,
   loadRoomMessages,
   markRoomRead,
   postRoomMessage,
+  removeRoomMember,
   revokeGroupInvite,
   submitMessageReport,
   togglePrayerAction,
   type ChatRoomSummary,
+  type RoomMemberSummary,
 } from '../lib/community-store';
 import { supabase } from '../lib/supabase';
 import { useModalA11y } from '../lib/useModalA11y';
@@ -88,6 +93,8 @@ export function CommunityPage() {
   const [newGroupDesc, setNewGroupDesc] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [generatedInvite, setGeneratedInvite] = useState<{ code: string; id: string } | null>(null);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [groupMembers, setGroupMembers] = useState<RoomMemberSummary[]>([]);
 
   // Interactive share card state (FR-INT-03)
   const [pendingCard, setPendingCard] = useState<{
@@ -509,21 +516,95 @@ export function CommunityPage() {
                 </div>
 
                 {activeRoom.type === 'private_group' && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await generateGroupInviteCode(activeRoom.id);
-                      if (res.error) setError(res.error);
-                      else if (res.code && res.inviteId) {
-                        setGeneratedInvite({ code: res.code, id: res.inviteId });
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-canvas"
-                  >
-                    <KeyRound className="h-3.5 w-3.5" /> New Invite Code
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const nextOpen = !membersOpen;
+                        setMembersOpen(nextOpen);
+                        if (nextOpen) {
+                          setGroupMembers(await listRoomMembers(activeRoom.id));
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-canvas"
+                    >
+                      <Users className="h-3.5 w-3.5" /> Members
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (generatedInvite) await revokeGroupInvite(generatedInvite.id);
+                        const res = await generateGroupInviteCode(activeRoom.id);
+                        if (res.error) setError(res.error);
+                        else if (res.code && res.inviteId) {
+                          setGeneratedInvite({ code: res.code, id: res.inviteId });
+                          setNotice(generatedInvite ? 'Previous invite revoked and rotated.' : 'New invite code created.');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-canvas"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" /> {generatedInvite ? 'Rotate Invite' : 'New Invite'}
+                    </button>
+                    {(activeRoom.owner_id === authUser?.id || activeRoom.owner_id === 'demo-member' || role === 'admin') && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await deletePrivateGroup(activeRoom.id);
+                          if (res.error) setError(res.error);
+                          else {
+                            setNotice(`Deleted private group "${activeRoom.name}".`);
+                            setMembersOpen(false);
+                            setActiveRoomId('');
+                            await reloadRooms();
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-danger/40 px-2.5 py-1.5 text-xs font-medium text-danger hover:bg-danger/10"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </button>
+                    )}
+                  </div>
                 )}
               </header>
+            )}
+
+            {membersOpen && activeRoom?.type === 'private_group' && (
+              <div className="space-y-1.5 border-b border-border bg-canvas px-4 py-2.5 text-xs">
+                <p className="font-semibold text-secondary">Group Roster ({groupMembers.length})</p>
+                {groupMembers.length === 0 ? (
+                  <p className="text-secondary">No members returned.</p>
+                ) : (
+                  groupMembers.map((mem) => {
+                    const isOwnerOrAdmin = activeRoom.owner_id === authUser?.id || role === 'admin';
+                    return (
+                      <div key={mem.user_id} className="flex items-center justify-between gap-2">
+                        <span>
+                          <strong className="text-primary">{mem.display_name}</strong>{' '}
+                          <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] uppercase text-secondary">
+                            {mem.role}
+                          </span>
+                        </span>
+                        {isOwnerOrAdmin && mem.role !== 'owner' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await removeRoomMember(activeRoom.id, mem.user_id);
+                              if (res.error) setError(res.error);
+                              else {
+                                setGroupMembers((prev) => prev.filter((m) => m.user_id !== mem.user_id));
+                                setNotice(`Removed ${mem.display_name} from group.`);
+                              }
+                            }}
+                            className="text-danger underline"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             )}
 
             {generatedInvite && (

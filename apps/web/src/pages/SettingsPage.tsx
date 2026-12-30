@@ -51,6 +51,24 @@ export function SettingsPage() {
   const [deleteAck, setDeleteAck] = useState(false);
   const [accountMsg, setAccountMsg] = useState<string | null>(null);
   const [accountErr, setAccountErr] = useState<string | null>(null);
+  const [deviceSessions, setDeviceSessions] = useState<
+    Array<{ id: string; user_agent: string | null; ip: string | null; updated_at: string }>
+  >([]);
+  const apiBase = (import.meta.env.VITE_COMMERCE_API_BASE_URL as string | undefined)?.replace(/\/$/, '');
+
+  useEffect(() => {
+    if (!isAuthenticated || !apiBase || !session?.access_token) return;
+    void fetch(`${apiBase}/api/v1/me/sessions`, {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { sessions?: typeof deviceSessions } | null) => {
+        if (json?.sessions) setDeviceSessions(json.sessions);
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+  }, [isAuthenticated, apiBase, session?.access_token]);
 
   useEffect(() => {
     if (profile) setDisplayName(profile.display_name);
@@ -322,10 +340,24 @@ export function SettingsPage() {
             </>
           )}
         </div>
-        <p className="text-xs text-secondary">
-          Full per-device session listing connects via <code>/api/v1/me/sessions</code> once the
-          backend API service is deployed.
-        </p>
+        {deviceSessions.length > 0 ? (
+          <div className="space-y-1.5 pt-1 text-xs">
+            <p className="font-semibold text-secondary">Active Sessions ({deviceSessions.length})</p>
+            {deviceSessions.map((s) => (
+              <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-canvas px-3 py-2">
+                <span className="truncate font-medium text-primary">{s.user_agent ?? 'Unknown device'}</span>
+                <span className="text-secondary">
+                  {s.ip ?? '—'} · {new Date(s.updated_at).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-secondary">
+            Full per-device session listing connects via <code>/api/v1/me/sessions</code> once the
+            backend API service is deployed.
+          </p>
+        )}
         {accountMsg && <p className="text-xs text-answered">{accountMsg}</p>}
         {accountErr && <p className="text-xs text-danger">{accountErr}</p>}
       </section>
