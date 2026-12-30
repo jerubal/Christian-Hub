@@ -9,12 +9,15 @@ import {
   CommunityPage,
   HomePage,
   LibraryPage,
-  MediaPage,
   NotFoundPage,
   NotebookPage,
 } from './pages/Pages';
 
 const BiblePage = lazy(() => import('./pages/BiblePage').then((m) => ({ default: m.BiblePage })));
+const MediaPage = lazy(() => import('./pages/MediaPage').then((m) => ({ default: m.MediaPage })));
+const VideoDetailPage = lazy(() =>
+  import('./pages/VideoDetailPage').then((m) => ({ default: m.VideoDetailPage }))
+);
 const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })));
 const ResetPasswordPage = lazy(() =>
   import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
@@ -68,7 +71,7 @@ export function App() {
                   <Route path="/bible/:translation/:osis" element={<BiblePage />} />
                   <Route path="/media" element={<MediaPage />} />
                   <Route path="/audio/:id" element={<MediaPage />} />
-                  <Route path="/video/:id" element={<MediaPage />} />
+                  <Route path="/video/:id" element={<VideoDetailPage />} />
                   <Route path="/library/*" element={<LibraryPage />} />
                   <Route path="/community/*" element={<CommunityPage />} />
                   <Route path="/notebook/*" element={<NotebookPage />} />

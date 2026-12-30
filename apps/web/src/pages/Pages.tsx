@@ -3,15 +3,10 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { formatOsisDisplay } from '@christian-hub/shared';
 import { useMediaFocus } from '../context/MediaFocusContext';
+import { SAMPLE_AUDIO_TRACKS, SAMPLE_YOUTUBE_VIDEOS } from '../lib/media-store';
 
-const DEMO_TRACK = {
-  id: 'demo-sermon-1',
-  title: 'Abiding Peace in Anxious Seasons',
-  speaker_or_artist: 'Sample Teaching (Hosted Audio Demo)',
-  category: 'sermon',
-  duration_sec: 1840,
-  stream_url: '',
-};
+const DEMO_TRACK = SAMPLE_AUDIO_TRACKS[0]!;
+const FEATURED_VIDEO = SAMPLE_YOUTUBE_VIDEOS[0]!;
 
 export function HomePage() {
   const { t } = useTranslation();
@@ -73,55 +68,21 @@ export function HomePage() {
         </section>
         <section className="rounded-xl border border-border bg-surface p-5">
           <h3 className="text-sm font-semibold">{t('home.featuredPreaching')}</h3>
-          <p className="mt-1 text-sm text-secondary">
-            Synced via scheduled YouTube worker (`search.list` forbidden).
-          </p>
-          <Link to="/media" className="mt-3 inline-block text-sm font-medium text-accent underline">
-            Open Media Hub
-          </Link>
+          <p className="mt-1 text-sm text-secondary">{FEATURED_VIDEO.title}</p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <Link
+              to={`/video/${encodeURIComponent(FEATURED_VIDEO.id)}`}
+              className="text-sm font-medium text-accent underline"
+            >
+              Watch &amp; Take Notes
+            </Link>
+            <Link to="/media" className="text-sm font-medium text-secondary underline">
+              Browse All Media
+            </Link>
+          </div>
         </section>
       </div>
     </div>
-  );
-}
-
-export function MediaPage() {
-  const { t } = useTranslation();
-  const { focusState, playHostedTrack, notifyYouTubePlaying, notifyYouTubePaused } = useMediaFocus();
-
-  return (
-    <section className="space-y-4">
-      <h2 className="text-2xl font-bold tracking-tight">Media Hub</h2>
-      <div className="rounded-xl border border-border bg-surface p-5 space-y-3">
-        <p className="text-sm font-semibold">
-          Audio-Focus State: <span className="text-accent">{focusState}</span>
-        </p>
-        <p className="text-xs text-secondary">{t('player.screenOffNotice')}</p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => playHostedTrack(DEMO_TRACK, 0)}
-            className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white"
-          >
-            Play Hosted Audio
-          </button>
-          <button
-            type="button"
-            onClick={notifyYouTubePlaying}
-            className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
-          >
-            Simulate YouTube Play
-          </button>
-          <button
-            type="button"
-            onClick={notifyYouTubePaused}
-            className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
-          >
-            Simulate YouTube Pause
-          </button>
-        </div>
-      </div>
-    </section>
   );
 }
 

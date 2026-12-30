@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { hasMinRole } from '@christian-hub/shared';
+import { FullAudioPlayerDrawer } from './FullAudioPlayerDrawer';
 import { MiniPlayer } from './MiniPlayer';
 import { useAuth } from '../context/AuthContext';
 import { useMediaFocus } from '../context/MediaFocusContext';
@@ -29,7 +30,7 @@ const PRIMARY_TABS = [
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const { isAuthenticated, isEmailVerified, profile, role } = useAuth();
-  const { notice, clearNotice } = useMediaFocus();
+  const { notice, clearNotice, expanded } = useMediaFocus();
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const canModerate = hasMinRole(role, 'moderator');
 
@@ -221,6 +222,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
         </div>
       </div>
+      {expanded && <FullAudioPlayerDrawer />}
     </div>
   );
 }
