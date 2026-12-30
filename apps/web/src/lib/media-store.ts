@@ -343,8 +343,30 @@ export async function saveVideoSermonNote(
     title: updated.title,
     content_text: updated.body,
     is_encrypted: false,
+    prayer_status: null,
+    answered_at: null,
     version: 1,
+    created_at: updated.updated_at,
     updated_at: updated.updated_at,
+    deleted_at: null,
     pending_sync: true,
   });
+
+  // Also link canonical youtube_ts reference chips cleanly if not yet saved
+  const existingRefs = await localDb.note_references.where('note_id').equals(updated.id).toArray();
+  const knownSec = new Set(existingRefs.map((r) => `${r.ref_type}:${r.position_sec}`));
+  for (const chip of updated.timestamps) {
+    const key = `youtube_ts:${chip.seconds}`;
+    if (!knownSec.has(key)) {
+      await localDb.note_references.put({
+        id: chip.id,
+        note_id: updated.id,
+        ref_type: 'youtube_ts',
+        target_id: videoId,
+        position_sec: chip.seconds,
+        created_at: updated.updated_at,
+        pending_sync: true,
+      });
+    }
+  }
 }

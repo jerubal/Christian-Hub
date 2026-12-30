@@ -5,18 +5,16 @@ import { RequireAuth, RequireRole } from './components/RouteGuards';
 import { AuthProvider } from './context/AuthContext';
 import { MediaFocusProvider } from './context/MediaFocusContext';
 import { ThemeProvider } from './context/ThemeContext';
-import {
-  CommunityPage,
-  HomePage,
-  LibraryPage,
-  NotFoundPage,
-  NotebookPage,
-} from './pages/Pages';
+import { HomePage } from './pages/HomePage';
+import { CommunityPage, LibraryPage, NotFoundPage } from './pages/Pages';
 
 const BiblePage = lazy(() => import('./pages/BiblePage').then((m) => ({ default: m.BiblePage })));
 const MediaPage = lazy(() => import('./pages/MediaPage').then((m) => ({ default: m.MediaPage })));
 const VideoDetailPage = lazy(() =>
   import('./pages/VideoDetailPage').then((m) => ({ default: m.VideoDetailPage }))
+);
+const NotebookPage = lazy(() =>
+  import('./pages/NotebookPage').then((m) => ({ default: m.NotebookPage }))
 );
 const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })));
 const ResetPasswordPage = lazy(() =>
