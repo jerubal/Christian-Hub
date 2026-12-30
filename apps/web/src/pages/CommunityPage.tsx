@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   AtSign,
+  Ban,
+  Check,
   ExternalLink,
+  EyeOff,
   Flag,
   Heart,
   KeyRound,
   Lock,
+  MoreHorizontal,
   Pencil,
   Plus,
   Send,
   Share2,
-  Shield,
   Trash2,
+  UserCircle2,
   Users,
   X,
 } from 'lucide-react';
@@ -68,6 +72,8 @@ function renderMessageWithMentions(body: string) {
 
 export function CommunityPage() {
   const { authUser, profile, role } = useAuth();
+  const params = useParams<{ '*': string }>();
+  const requestedRoomParam = (params['*'] ?? '').split('/').filter(Boolean)[0] ?? '';
   const [searchParams, setSearchParams] = useSearchParams();
   const isModOrAdmin = role === 'moderator' || role === 'admin';
 
@@ -112,8 +118,34 @@ export function CommunityPage() {
   const [reportingMsg, setReportingMsg] = useState<ChatMessagePublic | null>(null);
   const [reportReason, setReportReason] = useState<ReportReasonCode>('inappropriate');
   const [reportNotes, setReportNotes] = useState('');
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [blockedAuthors, setBlockedAuthors] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('chub-blocked-authors');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const reportModalRef = useRef<HTMLDivElement | null>(null);
   useModalA11y(Boolean(reportingMsg), reportModalRef, () => setReportingMsg(null));
+
+  const toggleBlockAuthor = (authorKey: string) => {
+    setBlockedAuthors((prev) => {
+      const next = prev.includes(authorKey)
+        ? prev.filter((k) => k !== authorKey)
+        : [...prev, authorKey];
+      try {
+        localStorage.setItem('chub-blocked-authors', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+    setOpenMenuId(null);
+    setNotice('Updated your personal safety filter.');
+  };
 
   const msgTimestampsRef = useRef<number[]>([]);
   const anonTimestampsRef = useRef<number[]>([]);
@@ -122,9 +154,12 @@ export function CommunityPage() {
     const res = await loadPublicRooms();
     setRooms(res.rooms);
     setIsSampleData(res.isSampleData);
-    setActiveRoomId((cur) => selectId || cur || res.rooms[0]?.id || '');
+    const paramMatch = requestedRoomParam
+      ? res.rooms.find((r) => r.id === requestedRoomParam || r.slug === requestedRoomParam)?.id
+      : undefined;
+    setActiveRoomId((cur) => selectId || paramMatch || cur || res.rooms[0]?.id || '');
     setLoading(false);
-  }, []);
+  }, [requestedRoomParam]);
 
   useEffect(() => {
     void reloadRooms();
@@ -361,25 +396,75 @@ export function CommunityPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">Community Fellowship</h2>
-          <p className="text-xs text-secondary">
-            Broadcast rooms, private fellowship groups, `@mentions`, and interactive study cards.
+          <h2 className="text-3xl font-bold tracking-tight text-primary">
+            {activeRoom?.is_prayer_room ? 'Prayer requests' : 'Community'}
+          </h2>
+          <p className="mt-1 text-sm text-secondary">
+            {activeRoom?.is_prayer_room
+              ? 'A space to pray together.'
+              : 'Fellowship rooms, private groups, and study cards.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setGroupFormOpen((v) => !v)}
-          className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"
-        >
-          <Plus className="h-3.5 w-3.5" /> Private Group / Join
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setRulesOpen((v) => !v)}
+            className="inline-flex min-h-[42px] items-center rounded-full border border-border bg-surface px-4 text-xs font-medium text-secondary hover:text-primary"
+          >
+            Rules &amp; Safety
+          </button>
+          <button
+            type="button"
+            onClick={() => setGroupFormOpen((v) => !v)}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary hover:bg-elevated"
+          >
+            <Plus className="h-3.5 w-3.5 text-accent" /> Private Group
+          </button>
+        </div>
       </div>
 
+      {rulesOpen && (
+        <section className="space-y-1.5 rounded-2xl border border-border bg-surface p-4 text-xs text-secondary">
+          <p className="font-semibold text-primary">Community Rules &amp; Safety Notice</p>
+          <p>
+            Speak with kindness and respect, avoid spam or harassment, and never post someone
+            else&apos;s private details. Use the menu on any message to report or hide a member.
+          </p>
+          <p>
+            This fellowship space is <strong>not monitored for emergencies</strong> and does not
+            guarantee absolute anonymity — severe safety risks may be reviewed under audited rules.
+          </p>
+        </section>
+      )}
+
+      {blockedAuthors.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-4 py-2.5 text-xs text-secondary">
+          <span>
+            Hiding messages from {blockedAuthors.length} member{blockedAuthors.length === 1 ? '' : 's'}.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setBlockedAuthors([]);
+              try {
+                localStorage.removeItem('chub-blocked-authors');
+              } catch {
+                // Ignore storage errors
+              }
+              setNotice('Cleared your hidden members list.');
+            }}
+            className="font-semibold text-accent hover:underline"
+          >
+            Show all
+          </button>
+        </div>
+      )}
+
       {isSampleData && (
-        <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
-          Local preview mode active — connect Supabase to sync live Broadcast messages across users.
+        <div role="status" className="rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-xs text-warning">
+          Preview mode: messages stay on this device until Supabase is connected.
         </div>
       )}
 
@@ -422,7 +507,7 @@ export function CommunityPage() {
                   await reloadRooms(res.room.id);
                 }
               }}
-              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink"
             >
               Create Group
             </button>
@@ -494,7 +579,7 @@ export function CommunityPage() {
                     <p className="line-clamp-1 text-[11px]">{room.description}</p>
                   </div>
                   {unread > 0 && (
-                    <span className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    <span className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-accent-ink">
                       {unread}
                     </span>
                   )}
@@ -647,70 +732,97 @@ export function CommunityPage() {
                   No messages yet. Start the fellowship conversation below!
                 </p>
               ) : (
-                messages.map((msg) => {
+                messages
+                  .filter((msg) => msg.is_anonymous || !blockedAuthors.includes(msg.author_display))
+                  .map((msg) => {
                   const editable = canEditMessage(msg.created_at, msg.is_mine);
                   const canDelete = msg.is_mine || isModOrAdmin;
                   const card = msg.card_payload as ChatCardPayload | null;
+                  const menuOpen = openMenuId === msg.id;
                   return (
                     <article
                       key={msg.id}
-                      className="space-y-2 rounded-xl border border-border bg-canvas p-3"
+                      className="space-y-3 rounded-2xl border border-border bg-canvas p-4"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs">
-                          <span className="font-semibold text-primary">
-                            {msg.is_anonymous ? 'Anonymous' : msg.author_display}
-                          </span>
-                          {msg.is_anonymous && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
-                              <Shield className="h-3 w-3" /> Identity masked
-                            </span>
-                          )}
-                          <span className="text-[11px] text-secondary">
-                            {new Date(msg.created_at).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                            {msg.edited_at ? ' (edited)' : ''}
-                          </span>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 text-sm">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-elevated text-secondary">
+                            <UserCircle2 className="h-5 w-5" />
+                          </div>
+                          <div>
+                            <p className="font-semibold leading-tight text-primary">
+                              {msg.is_anonymous ? 'Anonymous' : msg.author_display}
+                            </p>
+                            <p className="text-[11px] text-secondary tabular-nums">
+                              {new Date(msg.created_at).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                              {msg.edited_at ? ' · edited' : ''}
+                            </p>
+                          </div>
                         </div>
 
-                        <div className="flex items-center gap-1">
-                          {editable && editingId !== msg.id && (
-                            <button
-                              type="button"
-                              aria-label="Edit message"
-                              onClick={() => {
-                                setEditingId(msg.id);
-                                setEditText(msg.body);
-                              }}
-                              className="rounded p-1 text-secondary hover:bg-surface hover:text-primary"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              type="button"
-                              aria-label="Delete message"
-                              onClick={async () => {
-                                await deleteRoomMessage(activeRoomId, msg.id, authUser?.id);
-                                setMessages((prev) => prev.filter((m) => m.id !== msg.id));
-                              }}
-                              className="rounded p-1 text-danger hover:bg-danger/10"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                          {!msg.is_mine && (
-                            <button
-                              type="button"
-                              aria-label="Report message"
-                              onClick={() => setReportingMsg(msg)}
-                              className="rounded p-1 text-secondary hover:bg-surface hover:text-warning"
-                            >
-                              <Flag className="h-3.5 w-3.5" />
-                            </button>
+                        <div className="relative">
+                          <button
+                            type="button"
+                            aria-label="Message actions"
+                            aria-expanded={menuOpen}
+                            onClick={() => setOpenMenuId((cur) => (cur === msg.id ? null : msg.id))}
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-secondary hover:bg-elevated hover:text-primary"
+                          >
+                            <MoreHorizontal className="h-4 w-4" />
+                          </button>
+                          {menuOpen && (
+                            <div className="absolute right-0 top-10 z-20 min-w-[160px] rounded-xl border border-border bg-surface p-1.5 shadow-lg text-xs">
+                              {editable && editingId !== msg.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingId(msg.id);
+                                    setEditText(msg.body);
+                                    setOpenMenuId(null);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-primary hover:bg-elevated"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" /> Edit message
+                                </button>
+                              )}
+                              {!msg.is_mine && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReportingMsg(msg);
+                                    setOpenMenuId(null);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-warning hover:bg-elevated"
+                                >
+                                  <Flag className="h-3.5 w-3.5" /> Report
+                                </button>
+                              )}
+                              {!msg.is_mine && !msg.is_anonymous && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleBlockAuthor(msg.author_display)}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-danger hover:bg-elevated"
+                                >
+                                  <Ban className="h-3.5 w-3.5" /> Hide member
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    setOpenMenuId(null);
+                                    await deleteRoomMessage(activeRoomId, msg.id, authUser?.id);
+                                    setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-danger hover:bg-danger/10"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" /> Delete
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>
@@ -722,27 +834,27 @@ export function CommunityPage() {
                             onChange={(e) => setEditText(e.target.value)}
                             maxLength={MAX_CHAT_MESSAGE_CHARS}
                             rows={2}
-                            className="w-full rounded border border-border bg-surface p-2 text-sm"
+                            className="w-full rounded-xl border border-border bg-surface p-3 text-sm"
                           />
                           <div className="flex gap-2">
                             <button
                               type="button"
                               onClick={() => void handleSaveEdit(msg.id)}
-                              className="rounded bg-accent px-2.5 py-1 text-xs font-semibold text-white"
+                              className="rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-ink"
                             >
                               Save
                             </button>
                             <button
                               type="button"
                               onClick={() => setEditingId(null)}
-                              className="rounded border border-border px-2.5 py-1 text-xs"
+                              className="rounded-full border border-border px-4 py-1.5 text-xs"
                             >
                               Cancel
                             </button>
                           </div>
                         </div>
                       ) : (
-                        <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                        <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-primary">
                           {renderMessageWithMentions(msg.body)}
                         </p>
                       )}
@@ -751,7 +863,7 @@ export function CommunityPage() {
                       {msg.card_type && card && card.target_url?.startsWith('/') && (
                         <Link
                           to={card.target_url}
-                          className="block space-y-1 rounded-lg border border-accent/40 bg-surface p-3 hover:border-accent"
+                          className="block space-y-1 rounded-xl border border-accent/40 bg-surface p-3 hover:border-accent"
                         >
                           <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-accent">
                             <span>{msg.card_type.replace('_', ' ')}</span>
@@ -765,32 +877,44 @@ export function CommunityPage() {
                       )}
 
                       {activeRoom?.is_prayer_room && (
-                        <button
-                          type="button"
-                          aria-pressed={msg.has_prayed}
-                          onClick={async () => {
-                            const updated = await togglePrayerAction(activeRoomId, msg, authUser?.id);
-                            setMessages((prev) =>
-                              prev.map((m) =>
-                                m.id === msg.id
-                                  ? {
-                                      ...m,
-                                      has_prayed: updated.hasPrayed,
-                                      prayer_count: updated.prayerCount,
-                                    }
-                                  : m
-                              )
-                            );
-                          }}
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
-                            msg.has_prayed
-                              ? 'border-answered bg-answered/15 text-answered'
-                              : 'border-border bg-surface text-secondary hover:border-answered'
-                          }`}
-                        >
-                          <Heart className={`h-3.5 w-3.5 ${msg.has_prayed ? 'fill-current' : ''}`} />
-                          I Prayed · {msg.prayer_count}
-                        </button>
+                        <div className="space-y-2 pt-1">
+                          <button
+                            type="button"
+                            aria-pressed={msg.has_prayed}
+                            onClick={async () => {
+                              const updated = await togglePrayerAction(activeRoomId, msg, authUser?.id);
+                              setMessages((prev) =>
+                                prev.map((m) =>
+                                  m.id === msg.id
+                                    ? {
+                                        ...m,
+                                        has_prayed: updated.hasPrayed,
+                                        prayer_count: updated.prayerCount,
+                                      }
+                                    : m
+                                )
+                              );
+                            }}
+                            className={`flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold transition-all ${
+                              msg.has_prayed
+                                ? 'bg-answered text-white shadow-sm'
+                                : 'bg-accent text-accent-ink hover:opacity-95'
+                            }`}
+                          >
+                            {msg.has_prayed ? <Check className="h-4 w-4" /> : <Heart className="h-4 w-4" />}
+                            <span>{msg.has_prayed ? 'Prayed with' : 'I prayed with'}</span>
+                            <span className="tabular-nums opacity-80">· {msg.prayer_count}</span>
+                          </button>
+                          {!msg.is_mine && (
+                            <button
+                              type="button"
+                              onClick={() => setReportingMsg(msg)}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-secondary hover:text-warning"
+                            >
+                              <Flag className="h-3.5 w-3.5" /> Report
+                            </button>
+                          )}
+                        </div>
                       )}
                     </article>
                   );
@@ -798,7 +922,16 @@ export function CommunityPage() {
               )}
             </div>
 
-            <form onSubmit={handleSend} className="space-y-2 border-t border-border p-4">
+            <form onSubmit={handleSend} className="space-y-3 border-t border-border bg-canvas/50 p-4 rounded-b-xl">
+              {activeRoom?.is_prayer_room && (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-primary">Share your prayer request</p>
+                  <span className="rounded-full bg-elevated px-2.5 py-0.5 text-[10px] font-medium text-secondary">
+                    Visible to #{activeRoom.slug}
+                  </span>
+                </div>
+              )}
+
               {mentionableHandles.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 text-[11px]">
                   <AtSign className="h-3 w-3 text-secondary" />
@@ -816,7 +949,7 @@ export function CommunityPage() {
               )}
 
               {pendingCard && (
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-accent/40 bg-accent/5 px-3 py-2 text-xs">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/5 px-3 py-2 text-xs">
                   <span>
                     Attached <strong>{pendingCard.type.replace('_', ' ')}</strong>:{' '}
                     {pendingCard.payload.title}
@@ -827,53 +960,84 @@ export function CommunityPage() {
                 </div>
               )}
 
+              <textarea
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                maxLength={MAX_CHAT_MESSAGE_CHARS}
+                rows={3}
+                placeholder={
+                  activeRoom?.is_prayer_room
+                    ? 'Type your request here…'
+                    : `Share in ${activeRoom?.type === 'public' ? `#${activeRoom.slug}` : activeRoom?.name ?? 'room'}…`
+                }
+                className="w-full rounded-2xl border border-border bg-surface px-4 py-3 text-sm text-primary placeholder:text-secondary/70"
+              />
+
               {activeRoom?.is_prayer_room && (
-                <label className="flex items-start gap-2 text-xs text-secondary">
-                  <input
-                    type="checkbox"
-                    checked={isAnonymous}
-                    onChange={(e) => setIsAnonymous(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-accent"
-                  />
-                  <span>
-                    <strong>Post Anonymously</strong> — hidden from members and regular moderators;
-                    Admin-only audited reveal solely for severe safety risks (`OD-05`).
-                  </span>
-                </label>
+                <div className="space-y-1.5 rounded-xl bg-surface/60 px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-medium text-primary">Post anonymously</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={isAnonymous}
+                      aria-label="Post anonymously"
+                      onClick={() => setIsAnonymous((v) => !v)}
+                      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors ${
+                        isAnonymous
+                          ? 'border-accent bg-accent'
+                          : 'border-border bg-elevated'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                          isAnonymous ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                  <p className="flex items-center gap-1.5 text-xs text-secondary">
+                    <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                    Hidden from members and regular moderators.
+                  </p>
+                </div>
               )}
 
               {error && (
-                <p role="alert" className="rounded bg-danger/10 px-2.5 py-1.5 text-xs text-danger">
-                  {error}
-                </p>
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-danger/10 px-3 py-2 text-xs text-danger">
+                  <span>{error} Your draft is kept below.</span>
+                  <button
+                    type="submit"
+                    className="font-semibold underline"
+                  >
+                    Retry
+                  </button>
+                </div>
               )}
 
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   aria-label="Attach interactive card"
                   onClick={() => setCardPickerOpen((v) => !v)}
-                  className="flex h-fit items-center justify-center rounded-lg border border-border px-3 py-2.5 text-secondary hover:text-accent"
+                  className="flex min-h-[46px] items-center justify-center rounded-full border border-border bg-surface px-4 text-secondary hover:border-accent hover:text-accent"
                 >
                   <Share2 className="h-4 w-4" />
                 </button>
-                <textarea
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  maxLength={MAX_CHAT_MESSAGE_CHARS}
-                  rows={2}
-                  placeholder={`Share in ${activeRoom?.type === 'public' ? `#${activeRoom.slug}` : activeRoom?.name ?? 'room'}…`}
-                  className="flex-1 rounded-lg border border-border bg-canvas px-3 py-2 text-sm text-primary"
-                />
                 <button
                   type="submit"
-                  aria-label="Send message"
-                  className="inline-flex h-fit items-center gap-1 rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white"
+                  className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink shadow-sm transition-opacity hover:opacity-95"
                 >
-                  <Send className="h-4 w-4" />
+                  {activeRoom?.is_prayer_room ? (
+                    'Post prayer'
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" /> Send message
+                    </>
+                  )}
                 </button>
               </div>
-              <p className="text-right text-[10px] text-secondary">
+              <p className="text-right text-[10px] text-secondary tabular-nums">
                 {body.length} / {MAX_CHAT_MESSAGE_CHARS}
               </p>
 
@@ -928,7 +1092,7 @@ export function CommunityPage() {
                     <button
                       type="button"
                       onClick={handleAttachCard}
-                      className="rounded bg-accent px-3 py-1 font-semibold text-white"
+                      className="rounded bg-accent px-3 py-1 font-semibold text-accent-ink"
                     >
                       Attach Card
                     </button>

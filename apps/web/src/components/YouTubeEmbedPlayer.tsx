@@ -191,7 +191,7 @@ export const YouTubeEmbedPlayer = forwardRef<YouTubeEmbedHandle, Props>(
             href={buildYouTubeWatchUrl(youtubeVideoId, startSec)}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-ink"
           >
             Open on YouTube <ExternalLink className="h-3.5 w-3.5" />
           </a>
@@ -206,7 +206,7 @@ export const YouTubeEmbedPlayer = forwardRef<YouTubeEmbedHandle, Props>(
           <div ref={containerRef} className="h-full w-full" />
         </div>
         <p className="text-[11px] text-secondary">
-          Screen-off background listening is available for hosted audio sermons.
+          Online only — offline downloads and screen-off listening apply only to hosted audio.
         </p>
       </div>
     );

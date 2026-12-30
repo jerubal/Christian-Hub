@@ -45,8 +45,13 @@ const PrivacyPage = lazy(() =>
 
 function RouteFallback() {
   return (
-    <div role="status" className="py-12 text-center text-sm text-secondary">
-      Loading…
+    <div role="status" aria-label="Loading page" className="space-y-4">
+      <div className="h-8 w-44 animate-pulse rounded-xl bg-surface" />
+      <div className="h-36 w-full animate-pulse rounded-3xl border border-border bg-surface" />
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="h-28 animate-pulse rounded-2xl border border-border bg-surface" />
+        <div className="h-28 animate-pulse rounded-2xl border border-border bg-surface" />
+      </div>
     </div>
   );
 }

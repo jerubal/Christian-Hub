@@ -64,28 +64,31 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-full bg-canvas text-primary">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-accent focus:px-4 focus:py-2 focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-accent-ink"
       >
         {t('app.skipToContent')}
       </a>
 
-      {/* Desktop left navigation rail */}
+      {/* Desktop sticky left navigation rail */}
       <aside
         aria-label="Primary navigation"
-        className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface lg:flex"
+        className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface lg:sticky lg:top-0 lg:flex lg:h-screen"
       >
-        <div className="border-b border-border px-5 py-4">
-          <h1 className="text-base font-bold tracking-tight">{t('app.name')}</h1>
+        <div className="border-b border-border px-5 py-5">
+          <h1 className="text-base font-bold tracking-tight text-primary">{t('app.name')}</h1>
+          <p className="mt-0.5 text-[11px] text-secondary">Read · Listen · Reflect · Pray</p>
         </div>
-        <nav className="flex-1 space-y-1 p-3">
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
           {PRIMARY_TABS.map(({ to, labelKey, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
               end={to === '/'}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
-                  isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
+                `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-accent/15 text-accent font-semibold'
+                    : 'text-secondary hover:bg-elevated hover:text-primary'
                 }`
               }
             >
@@ -97,8 +100,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavLink
             to="/notebook"
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
-                isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
+              `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-accent/15 text-accent font-semibold'
+                  : 'text-secondary hover:bg-elevated hover:text-primary'
               }`
             }
           >
@@ -108,8 +113,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavLink
             to="/notifications"
             className={({ isActive }) =>
-              `flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm font-medium ${
-                isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
+              `flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-accent/15 text-accent font-semibold'
+                  : 'text-secondary hover:bg-elevated hover:text-primary'
               }`
             }
           >
@@ -120,7 +127,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {unreadCount > 0 && (
               <span
                 aria-label={`${unreadCount} unread`}
-                className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-white"
+                className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-accent-ink tabular-nums"
               >
                 {unreadCount > 99 ? '99+' : unreadCount}
               </span>
@@ -129,8 +136,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavLink
             to="/settings"
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
-                isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
+              `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-accent/15 text-accent font-semibold'
+                  : 'text-secondary hover:bg-elevated hover:text-primary'
               }`
             }
           >
@@ -141,8 +150,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NavLink
               to="/admin"
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
-                  isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
+                `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-accent/15 text-accent font-semibold'
+                    : 'text-secondary hover:bg-elevated hover:text-primary'
                 }`
               }
             >
@@ -155,17 +166,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main content column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-surface/95 px-4 backdrop-blur lg:px-6">
-          <span className="text-sm font-bold lg:hidden">{t('app.shortName')}</span>
-          <span className="hidden text-sm font-medium text-secondary lg:inline">
-            {t('app.name')} · Sprint 1 PWA Shell
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border/80 bg-canvas/90 px-4 backdrop-blur-md lg:px-6">
+          <span className="text-sm font-bold tracking-tight lg:hidden">{t('app.shortName')}</span>
+          <span className="hidden text-xs font-medium text-secondary lg:inline">
+            Quiet daily devotion &amp; fellowship
           </span>
           <div className="flex items-center gap-1">
             {isAuthenticated ? (
               <NavLink
                 to="/settings"
                 aria-label="Account profile"
-                className="hidden items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-primary hover:bg-canvas sm:flex"
+                className="hidden items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-primary hover:bg-elevated sm:flex"
               >
                 <UserCircle2 className="h-4 w-4 text-accent" />
                 <span className="max-w-[120px] truncate">{profile?.display_name ?? 'Member'}</span>
@@ -173,7 +184,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             ) : (
               <NavLink
                 to="/auth"
-                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+                className="rounded-full bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-ink transition-opacity hover:opacity-90"
               >
                 {t('nav.signIn')}
               </NavLink>
@@ -181,11 +192,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NavLink
               to="/notifications"
               aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
-              className="relative flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-canvas"
+              className="relative flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-elevated"
             >
               <Bell className="h-5 w-5" />
               {unreadCount > 0 && (
-                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-accent px-1 text-[9px] font-bold text-white">
+                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-accent px-1 text-[9px] font-bold text-accent-ink tabular-nums">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
@@ -193,14 +204,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NavLink
               to="/notebook"
               aria-label={t('nav.notebook')}
-              className="flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-canvas"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-elevated"
             >
               <NotebookPen className="h-5 w-5" />
             </NavLink>
             <NavLink
               to="/settings"
               aria-label={t('nav.settings')}
-              className="flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-canvas lg:hidden"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-primary hover:bg-elevated lg:hidden"
             >
               <Settings className="h-5 w-5" />
             </NavLink>
@@ -241,16 +252,18 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 p-4 pb-36 lg:p-6 lg:pb-24">
+        <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 pb-40 lg:px-8 lg:py-7 lg:pb-28">
           {children}
         </main>
 
-        {/* Persistent mini-player + mobile 5-tab bar */}
+        {/* Persistent floating mini-player + mobile 5-tab bar */}
         <div className="fixed bottom-0 left-0 right-0 z-30 lg:left-60">
-          <MiniPlayer />
+          <div className="px-2 pb-2 lg:mx-auto lg:max-w-5xl lg:px-8">
+            <MiniPlayer />
+          </div>
           <nav
             aria-label="Mobile navigation"
-            className="grid grid-cols-5 border-t border-border bg-surface lg:hidden"
+            className="grid grid-cols-5 border-t border-border bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
           >
             {PRIMARY_TABS.map(({ to, labelKey, icon: Icon }) => (
               <NavLink
@@ -258,13 +271,23 @@ export function AppShell({ children }: { children: ReactNode }) {
                 to={to}
                 end={to === '/'}
                 className={({ isActive }) =>
-                  `flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
-                    isActive ? 'text-accent' : 'text-secondary'
+                  `flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                    isActive ? 'text-accent' : 'text-secondary hover:text-primary'
                   }`
                 }
               >
-                <Icon className="h-5 w-5" />
-                <span>{t(labelKey)}</span>
+                {({ isActive }) => (
+                  <>
+                    <span
+                      className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                        isActive ? 'bg-accent/15' : ''
+                      }`}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <span className={isActive ? 'font-semibold' : ''}>{t(labelKey)}</span>
+                  </>
+                )}
               </NavLink>
             ))}
           </nav>

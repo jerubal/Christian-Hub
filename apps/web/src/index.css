@@ -6,22 +6,27 @@
 [data-theme='light'] {
   --bg-canvas: #faf9f6;
   --bg-surface: #ffffff;
+  --bg-elevated: #f3f0ea;
   --border-subtle: #e5e2dc;
   --text-primary: #1a1d21;
   --text-secondary: #525b66;
   --accent-primary: #2b5b84;
+  --accent-ink: #ffffff;
   --status-answered: #1f7a4c;
   --status-warning: #b45309;
   --status-danger: #b91c1c;
 }
 
+/* Evening Fellowship serene deep slate-navy dark palette (WCAG AA/AAA accent ink) */
 [data-theme='dark'] {
-  --bg-canvas: #0f1115;
-  --bg-surface: #181c23;
-  --border-subtle: #2b3240;
+  --bg-canvas: #0b121e;
+  --bg-surface: #131c2b;
+  --bg-elevated: #1a2538;
+  --border-subtle: #243247;
   --text-primary: #f3f4f6;
-  --text-secondary: #b0b8c4;
-  --accent-primary: #6ba8dc;
+  --text-secondary: #9ba7b8;
+  --accent-primary: #72b4ec;
+  --accent-ink: #0a1522;
   --status-answered: #4cd08a;
   --status-warning: #f59e0b;
   --status-danger: #f87171;
@@ -30,10 +35,12 @@
 [data-theme='sepia'] {
   --bg-canvas: #f4ecd8;
   --bg-surface: #efe4ca;
-  --border-subtle: #d8c8a6;
+  --bg-elevated: #e5d7b8;
+  --border-subtle: #d5c4a1;
   --text-primary: #3b2f20;
   --text-secondary: #6b5840;
   --accent-primary: #7a4e2d;
+  --accent-ink: #faf6ee;
   --status-answered: #2b6e43;
   --status-warning: #92400e;
   --status-danger: #991b1b;
@@ -45,6 +52,8 @@ body,
   height: 100%;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  -webkit-font-smoothing: antialiased;
 }
 
 :focus-visible {
@@ -60,4 +69,31 @@ body,
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Crisp custom range slider aligned with Evening Fellowship player */
+input[type='range'].chub-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--border-subtle);
+}
+input[type='range'].chub-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--accent-primary);
+  cursor: pointer;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 25%, transparent);
+}
+input[type='range'].chub-scrubber::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--accent-primary);
+  cursor: pointer;
 }

@@ -183,6 +183,18 @@ export function NotebookPage() {
   }, [e2eeKey, notes]);
 
   const incomingRef = useMemo(() => parseIncomingRef(searchParams), [searchParams]);
+  const incomingReturnUrl = incomingRef
+    ? buildReferenceDeepLink({
+        id: 'incoming',
+        note_id: 'incoming',
+        ref_type: incomingRef.ref_type,
+        target_id: incomingRef.target_id,
+        translation_code: incomingRef.translation_code,
+        position_sec: incomingRef.position_sec,
+        page_number: incomingRef.page_number,
+        created_at: '',
+      })
+    : null;
   const noteParamId = searchParams.get('note');
   const autosaveTimerRef = useRef<number | null>(null);
 
@@ -407,7 +419,7 @@ export function NotebookPage() {
     setDraftBody(cipherJson);
     setDirty(false);
     await reloadLocal(activeNote.id);
-    setNotice('Entry encrypted client-side (content_text=NULL in cloud DB, excluded from server FTS).');
+    setNotice('Entry encrypted on your device. Only scrambled ciphertext syncs to the cloud.');
   };
 
   const handleDecryptActiveNote = async () => {
@@ -441,8 +453,14 @@ export function NotebookPage() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Spiritual Notebook</h2>
           <p className="text-xs text-secondary">
-            Strictly private by default (owner-only RLS) ·{' '}
-            {pendingCount > 0 ? `${pendingCount} change(s) pending sync` : 'All saved locally'}
+            Private to your account ·{' '}
+            {pendingCount > 0
+              ? configured && authUser
+                ? `${pendingCount} waiting to sync`
+                : 'Saved on this device'
+              : configured && authUser
+                ? 'Synced'
+                : 'Saved on this device'}
           </p>
         </div>
 
@@ -468,7 +486,7 @@ export function NotebookPage() {
           <button
             type="button"
             onClick={() => void handleCreateNote('free')}
-            className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-accent px-4 text-xs font-semibold text-accent-ink"
           >
             <Plus className="h-3.5 w-3.5" /> New Note
           </button>
@@ -509,13 +527,20 @@ export function NotebookPage() {
             <p className="text-sm font-semibold">
               Save reference: <span className="text-accent">{incomingRef.label}</span>
             </p>
-            <button
-              type="button"
-              onClick={() => navigate('/notebook', { replace: true })}
-              className="text-xs text-secondary underline"
-            >
-              Cancel
-            </button>
+            <div className="flex items-center gap-3 text-xs">
+              {incomingReturnUrl && incomingReturnUrl.startsWith('/') && (
+                <Link to={incomingReturnUrl} className="font-semibold text-accent hover:underline">
+                  Back to source
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate('/notebook', { replace: true })}
+                className="text-secondary underline"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
           {incomingRef.excerpt_text && (
             <blockquote className="border-l-2 border-accent pl-3 text-xs italic text-secondary">
@@ -528,7 +553,7 @@ export function NotebookPage() {
                 key={tpl.id}
                 type="button"
                 onClick={() => void handleCreateNote(tpl.id, true)}
-                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink"
               >
                 New {tpl.label}
               </button>
@@ -569,7 +594,7 @@ export function NotebookPage() {
                 onClick={() => setTemplateFilter(tpl)}
                 className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
                   templateFilter === tpl
-                    ? 'border-accent bg-accent text-white'
+                    ? 'border-accent bg-accent text-accent-ink'
                     : 'border-border text-secondary'
                 }`}
               >
@@ -743,13 +768,13 @@ export function NotebookPage() {
                       </button>
                     </>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => void handleManualSave()}
-                    className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
-                  >
-                    <Save className="h-3.5 w-3.5" /> {dirty ? 'Save*' : 'Saved'}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleManualSave()}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-ink"
+                    >
+                      <Save className="h-3.5 w-3.5" /> {dirty ? 'Save draft' : 'Saved on device'}
+                    </button>
                   <button
                     type="button"
                     aria-label="Delete note"
@@ -775,10 +800,40 @@ export function NotebookPage() {
               />
 
               {activeNote.template === 'prayer' && activeNote.answered_at && (
-                <p className="text-xs font-medium text-answered">
-                  Answered on {activeNote.answered_at.slice(0, 10)}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-answered/30 bg-answered/10 px-3.5 py-2 text-xs text-answered">
+                  <span className="font-semibold">
+                    Answered on {activeNote.answered_at.slice(0, 10)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftBody((cur) => `${cur}\n\n<strong>How God answered:</strong> `);
+                      setDirty(true);
+                    }}
+                    className="font-semibold underline"
+                  >
+                    + Add answered reflection
+                  </button>
+                </div>
               )}
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-secondary">
+                <span className="inline-flex items-center gap-1 rounded-full bg-elevated px-2.5 py-0.5 font-medium text-primary">
+                  <Lock className="h-3 w-3 text-accent" />
+                  {activeNote.is_encrypted ? 'Encrypted on device' : 'Private to you'}
+                </span>
+                <span>
+                  {dirty
+                    ? 'Saving draft on device…'
+                    : pendingCount > 0
+                      ? configured && authUser
+                        ? 'Waiting to sync'
+                        : 'Saved on device'
+                      : configured && authUser
+                        ? 'Synced'
+                        : 'Saved on device'}
+                </span>
+              </div>
 
               <RichTextEditor
                 ariaLabel="Note content"

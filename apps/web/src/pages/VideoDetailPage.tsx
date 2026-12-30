@@ -205,7 +205,7 @@ export function VideoDetailPage() {
               aria-selected={panelTab === 'notes'}
               onClick={() => setPanelTab('notes')}
               className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold ${
-                panelTab === 'notes' ? 'bg-accent text-white' : 'text-secondary hover:text-primary'
+                panelTab === 'notes' ? 'bg-accent text-accent-ink' : 'text-secondary hover:text-primary'
               }`}
             >
               <NotebookPen className="h-3.5 w-3.5" /> Sermon Notes
@@ -217,7 +217,7 @@ export function VideoDetailPage() {
               onClick={() => setPanelTab('discussion')}
               className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold ${
                 panelTab === 'discussion'
-                  ? 'bg-accent text-white'
+                  ? 'bg-accent text-accent-ink'
                   : 'text-secondary hover:text-primary'
               }`}
             >
@@ -239,7 +239,7 @@ export function VideoDetailPage() {
                 <button
                   type="button"
                   onClick={captureTimestamp}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink"
                 >
                   <Clock className="h-3.5 w-3.5" /> + Timestamp
                 </button>
@@ -277,8 +277,7 @@ export function VideoDetailPage() {
                 placeholder="Write key takeaways, Scripture references, and applications while watching…"
               />
               <p className="text-[11px] text-secondary">
-                Auto-saves offline to your Sermon Notes (`notes_cache`). Full template editing and
-                cloud sync unlock in Sprint 4.
+                Saves automatically to your private Sermon Notes on this device.
               </p>
             </section>
           )}
@@ -286,9 +285,9 @@ export function VideoDetailPage() {
           {panelTab === 'discussion' && (
             <section className="space-y-3 rounded-xl border border-border bg-surface p-4 text-sm">
               <div className="space-y-0.5">
-                <h3 className="font-semibold text-primary">App-Native Discussion</h3>
+                <h3 className="font-semibold text-primary">Community Discussion</h3>
                 <p className="text-[11px] text-secondary">
-                  Distraction-free thread scoped to this sermon (external YouTube comments stay hidden).
+                  App-native room thread for this sermon (does not display or mirror YouTube comments).
                 </p>
               </div>
 
@@ -335,7 +334,7 @@ export function VideoDetailPage() {
                 <button
                   type="submit"
                   aria-label="Post reflection"
-                  className="inline-flex items-center justify-center rounded-lg bg-accent px-3 py-2 text-white"
+                  className="inline-flex items-center justify-center rounded-lg bg-accent px-3 py-2 text-accent-ink"
                 >
                   <Send className="h-3.5 w-3.5" />
                 </button>

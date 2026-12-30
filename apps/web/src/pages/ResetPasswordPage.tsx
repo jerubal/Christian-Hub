@@ -81,7 +81,7 @@ export function ResetPasswordPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+            className="min-h-[46px] w-full rounded-full bg-accent px-4 text-sm font-semibold text-accent-ink disabled:opacity-60"
           >
             {submitting ? 'Updating…' : 'Update Password'}
           </button>

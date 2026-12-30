@@ -47,7 +47,7 @@ export function NotebookPinGate({ onUnlock }: LockGateProps) {
       <Lock className="mx-auto h-8 w-8 text-accent" />
       <h2 className="text-xl font-bold">Notebook Locked</h2>
       <p className="text-xs text-secondary">
-        Enter your local device PIN (`FR-AUTH-05` UI gate) to open your private notes.
+        Enter your device PIN to open your private notes.
       </p>
       <form onSubmit={handleVerify} className="space-y-3">
         <input
@@ -60,7 +60,7 @@ export function NotebookPinGate({ onUnlock }: LockGateProps) {
           className="w-full rounded-lg border border-border bg-canvas px-3 py-2 text-center text-lg tracking-widest"
         />
         {error && <p className="text-xs text-danger">{error}</p>}
-        <button type="submit" className="w-full rounded-lg bg-accent py-2 text-sm font-semibold text-white">
+        <button type="submit" className="w-full rounded-full bg-accent py-2.5 text-sm font-semibold text-accent-ink">
           Unlock Notebook
         </button>
       </form>
@@ -171,9 +171,8 @@ export function NotebookPrivacyPanel({ e2eeKey, onE2eeKeyChange, onLockNow }: Pr
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
           <Lock className="h-4 w-4 text-accent" /> Quick Device Lock (PIN)
         </h3>
-        <p className="text-[11px] text-secondary">
-          Device-only UI gate against shoulder-surfing. Notes remain searchable on the server via
-          Postgres FTS (`ADR-0005`).
+        <p className="text-xs text-secondary">
+          Keeps notes hidden from casual glances on this device. Cloud search and server access are unaffected.
         </p>
 
         {pinEnabled ? (
@@ -181,7 +180,7 @@ export function NotebookPrivacyPanel({ e2eeKey, onE2eeKeyChange, onLockNow }: Pr
             <button
               type="button"
               onClick={onLockNow}
-              className="rounded bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+              className="rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-ink"
             >
               Lock Now
             </button>
@@ -223,7 +222,7 @@ export function NotebookPrivacyPanel({ e2eeKey, onE2eeKeyChange, onLockNow }: Pr
             <button
               type="button"
               onClick={() => void handleSavePin()}
-              className="rounded bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+              className="rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-ink"
             >
               Enable
             </button>
@@ -237,9 +236,8 @@ export function NotebookPrivacyPanel({ e2eeKey, onE2eeKeyChange, onLockNow }: Pr
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
           <ShieldCheck className="h-4 w-4 text-answered" /> Passphrase E2EE Vault
         </h3>
-        <p className="text-[11px] text-secondary">
-          Client-side <strong>AES-256-GCM</strong> (PBKDF2-SHA256 310k rounds) — server stores only
-          ciphertext (`content_text = NULL`, excluded from server FTS).
+        <p className="text-xs text-secondary">
+          Locks chosen entries with your passphrase (AES-256-GCM). Only scrambled ciphertext is stored in the cloud, so encrypted notes are excluded from server search.
         </p>
 
         {e2eeKey ? (

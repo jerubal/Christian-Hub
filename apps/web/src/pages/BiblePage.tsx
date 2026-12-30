@@ -3,12 +3,15 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   Bookmark,
   CalendarCheck,
+  Check,
   ChevronLeft,
   ChevronRight,
   Columns2,
   Copy,
   Flame,
   Highlighter,
+  Maximize2,
+  Minimize2,
   NotebookPen,
   Search,
   Tag,
@@ -92,7 +95,8 @@ export function BiblePage() {
   const [focusVerse, setFocusVerse] = useState<number | null>(
     initialParsed?.start.verse ?? null
   );
-  const [fontScale, setFontScale] = useState(100);
+  const [fontScale, setFontScale] = useState(110);
+  const [readingMode, setReadingMode] = useState(false);
 
   const [bundle, setBundle] = useState<BibleBundle | null>(null);
   const [parallelEnabled, setParallelEnabled] = useState(false);
@@ -429,11 +433,13 @@ export function BiblePage() {
   return (
     <div className="space-y-4">
       {/* Header & Tabs */}
+      {!readingMode && (
+        <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">Bible Reader</h2>
-          <p className="text-xs text-secondary">
-            Public-domain offline bundle · {translation} {bundle ? `(${Object.keys(bundle.books).length} books)` : ''}
+          <h2 className="text-3xl font-bold tracking-tight text-primary">Bible</h2>
+          <p className="mt-0.5 text-xs text-secondary">
+            Offline bundle · {translation} {bundle ? `(${Object.keys(bundle.books).length} books)` : ''}
           </p>
         </div>
 
@@ -476,7 +482,7 @@ export function BiblePage() {
         </div>
       </div>
 
-      <div role="tablist" aria-label="Bible tools" className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-surface p-1">
+      <div role="tablist" aria-label="Bible tools" className="grid grid-cols-4 gap-1 rounded-full border border-border bg-surface p-1">
         {(
           [
             ['read', 'Read'],
@@ -491,14 +497,16 @@ export function BiblePage() {
             type="button"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`rounded-lg py-2 text-xs font-semibold ${
-              tab === id ? 'bg-accent text-white' : 'text-secondary hover:text-primary'
+            className={`min-h-[38px] rounded-full text-xs font-semibold transition-all ${
+              tab === id ? 'bg-accent text-accent-ink shadow-sm' : 'text-secondary hover:text-primary'
             }`}
           >
             {label}
           </button>
         ))}
       </div>
+        </>
+      )}
 
       {toast && (
         <div role="status" aria-live="polite" className="rounded-lg bg-accent/10 px-3 py-2 text-xs font-medium text-accent">
@@ -566,11 +574,24 @@ export function BiblePage() {
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                aria-pressed={readingMode}
+                onClick={() => setReadingMode((v) => !v)}
+                className={`inline-flex min-h-[40px] items-center gap-1 rounded-full border px-3 text-xs font-semibold ${
+                  readingMode
+                    ? 'border-accent bg-accent text-accent-ink'
+                    : 'border-border bg-canvas text-primary hover:bg-surface'
+                }`}
+              >
+                {readingMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                {readingMode ? 'Exit Focus' : 'Focus'}
+              </button>
+              <button
+                type="button"
                 aria-pressed={parallelEnabled}
                 onClick={() => setParallelEnabled((v) => !v)}
                 className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-semibold ${
                   parallelEnabled
-                    ? 'border-accent bg-accent text-white'
+                    ? 'border-accent bg-accent text-accent-ink'
                     : 'border-border bg-canvas text-primary hover:bg-surface'
                 }`}
               >
@@ -719,17 +740,23 @@ export function BiblePage() {
                 <span className="flex items-center gap-1 text-xs text-secondary">
                   <Highlighter className="h-3.5 w-3.5" /> Highlight:
                 </span>
-                {HIGHLIGHT_COLORS.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    aria-label={`Highlight ${color}`}
-                    onClick={() => void handleHighlight(color)}
-                    className={`h-7 w-7 rounded-full border-2 ${COLOR_DOT[color]} ${
-                      activeHighlight?.color === color ? 'border-primary scale-110' : 'border-transparent'
-                    }`}
-                  />
-                ))}
+                {HIGHLIGHT_COLORS.map((color) => {
+                  const isActiveColor = activeHighlight?.color === color;
+                  return (
+                    <button
+                      key={color}
+                      type="button"
+                      aria-label={`Highlight ${color}`}
+                      aria-pressed={isActiveColor}
+                      onClick={() => void handleHighlight(color)}
+                      className={`flex h-8 w-8 items-center justify-center rounded-full border-2 transition-transform ${COLOR_DOT[color]} ${
+                        isActiveColor ? 'border-primary scale-110' : 'border-transparent'
+                      }`}
+                    >
+                      {isActiveColor && <Check className="h-4 w-4 text-slate-900" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
                 {activeHighlight && (
                   <button
                     type="button"
@@ -781,7 +808,7 @@ export function BiblePage() {
                         }}
                         className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
                           active
-                            ? 'border-accent bg-accent text-white'
+                            ? 'border-accent bg-accent text-accent-ink'
                             : 'border-border text-secondary'
                         }`}
                       >
@@ -813,7 +840,7 @@ export function BiblePage() {
                   onClick={() =>
                     navigate(`/notebook?ref=bible&translation=${translation}&osis=${activeOsis}`)
                   }
-                  className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"
+                  className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-accent-ink"
                 >
                   <NotebookPen className="h-3.5 w-3.5" /> Save to Notebook
                 </button>
@@ -1105,7 +1132,7 @@ export function BiblePage() {
                         setPlanProgressMap((prev) => ({ ...prev, [plan.id]: created }));
                         showToast(`Enrolled in ${plan.title}`);
                       }}
-                      className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+                      className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink"
                     >
                       Enroll
                     </button>

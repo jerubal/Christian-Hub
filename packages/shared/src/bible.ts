@@ -169,7 +169,11 @@ export function splitHighlightSegments(text: string, terms: readonly string[]): 
 
   const escaped = cleanTerms
     .sort((a, b) => b.length - a.length)
-    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    .map((term) => {
+      const safe = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      // Use word boundaries for single words so "the" doesn't highlight inside "Father"
+      return /\s/.test(term) ? safe : `\\b${safe}\\b`;
+    });
   const regex = new RegExp(`(${escaped.join('|')})`, 'gi');
   const parts = text.split(regex);
   const out: HighlightSegment[] = [];

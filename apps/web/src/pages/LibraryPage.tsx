@@ -317,10 +317,10 @@ export function LibraryPage() {
               </div>
             )}
 
-            {/* Dual-Rail Payment Selector (OD-03: Chapa + Stripe) */}
+            {/* Dual-Rail Payment Selector (Chapa + Stripe) */}
             <fieldset className="space-y-2 pt-2">
               <legend className="text-xs font-semibold uppercase tracking-wide text-secondary">
-                Choose Payment Rail (`OD-03`)
+                Choose Payment Method
               </legend>
               <div className="grid gap-2 sm:grid-cols-2">
                 {(
@@ -374,15 +374,13 @@ export function LibraryPage() {
                   await reloadCatalog();
                 }
               }}
-              className="rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-white"
+              className="rounded-full bg-accent px-6 py-2.5 text-sm font-semibold text-accent-ink"
             >
               Create Order ({formatPrice(activeBook.price_cents, activeBook.currency)})
             </button>
 
             <p className="text-[11px] text-secondary">
-              Full PDFs unlock only after server-verified webhook confirmation (`fulfill_paid_order`)
-              and stream via 15-minute signed Cloudflare R2 URLs. Native iOS/Android distribution
-              must comply with App Store / Play Store IAP rules (`SRS.md §2.4`).
+              Full books unlock only after verified payment confirmation and stream via short-lived secure links. Mobile app-store editions use platform-approved billing rules.
             </p>
 
             {checkoutNotice && (
@@ -552,8 +550,8 @@ export function LibraryPage() {
         )}
 
         {!activeBook.has_text_layer && (
-          <div role="status" className="rounded-lg bg-warning/10 p-3 text-xs text-warning">
-            This PDF is scanned/image-only; automatic text quote selection is unavailable.
+          <div role="status" className="rounded-xl bg-warning/10 p-3 text-xs text-warning">
+            Text selection isn&apos;t available for this book because it contains scanned images.
           </div>
         )}
 
@@ -637,7 +635,7 @@ export function LibraryPage() {
               <button
                 type="button"
                 onClick={() => handleSaveQuoteToNotebook()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-accent-ink"
               >
                 <NotebookPen className="h-3.5 w-3.5" /> Save to Notebook
               </button>
@@ -701,9 +699,9 @@ export function LibraryPage() {
         {(
           [
             ['free', 'Free Classics'],
-            ['paid', 'Paid Bookstore'],
-            ['orders', `My Orders (${orders.length})`],
-            ['all', 'All'],
+            ['all', 'My Library'],
+            ['paid', 'Paid (Preview)'],
+            ['orders', `Orders (${orders.length})`],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -711,8 +709,8 @@ export function LibraryPage() {
             type="button"
             aria-pressed={tier === id}
             onClick={() => setTier(id)}
-            className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${
-              tier === id ? 'border-accent bg-accent text-white' : 'border-border bg-surface text-secondary'
+            className={`rounded-full border px-4 py-1.5 text-xs font-semibold ${
+              tier === id ? 'border-accent bg-accent text-accent-ink' : 'border-border bg-surface text-secondary'
             }`}
           >
             {label}
@@ -734,6 +732,12 @@ export function LibraryPage() {
           </select>
         )}
       </div>
+
+      {tier === 'paid' && (
+        <div role="status" className="rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-xs text-warning">
+          Bookstore preview only — live checkout and purchases remain disabled until billing and publisher agreements are approved.
+        </div>
+      )}
 
       {tier === 'orders' ? (
         <section className="space-y-2 rounded-xl border border-border bg-surface p-4">
@@ -831,7 +835,7 @@ export function LibraryPage() {
                       <button
                         type="button"
                         onClick={() => navigate(`/library/${encodeURIComponent(book.id)}`)}
-                        className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+                        className="rounded-full bg-accent px-4 py-1.5 text-xs font-semibold text-accent-ink"
                       >
                         {book.is_free || owned
                           ? prog.last_read_page > 1

@@ -31,7 +31,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
           <button
             type="button"
             onClick={() => window.location.assign('/')}
-            className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white"
+            className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink"
           >
             Reload Christian Society Hub
           </button>

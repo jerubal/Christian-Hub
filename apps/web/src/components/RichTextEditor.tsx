@@ -42,20 +42,21 @@ export function RichTextEditor({
   const [mode, setMode] = useState<'write' | 'preview'>('write');
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const wrapSelection = (before: string, after: string, fallback = 'text') => {
+  const wrapSelection = (before: string, after: string) => {
     const el = textareaRef.current;
     if (!el) {
-      onChange(`${value}${before}${fallback}${after}`);
+      onChange(`${value}${before}${after}`);
       return;
     }
     const start = el.selectionStart ?? value.length;
     const end = el.selectionEnd ?? value.length;
-    const selected = value.slice(start, end) || fallback;
+    const selected = value.slice(start, end);
     const next = `${value.slice(0, start)}${before}${selected}${after}${value.slice(end)}`;
     onChange(next);
     window.requestAnimationFrame(() => {
       el.focus();
-      el.setSelectionRange(start + before.length, start + before.length + selected.length);
+      const cursorStart = start + before.length;
+      el.setSelectionRange(cursorStart, cursorStart + selected.length);
     });
   };
 
@@ -66,7 +67,7 @@ export function RichTextEditor({
     const safe =
       (trimmed.startsWith('/') && !trimmed.startsWith('//')) || trimmed.startsWith('https://');
     if (!safe) return;
-    wrapSelection(`<a href="${escapeHtml(trimmed)}">`, '</a>', 'link text');
+    wrapSelection(`<a href="${escapeHtml(trimmed)}">`, '</a>');
   };
 
   const renderedPreviewHtml = (() => {
@@ -88,7 +89,7 @@ export function RichTextEditor({
             type="button"
             disabled={isEncrypted || mode === 'preview'}
             aria-label="Bold"
-            onClick={() => wrapSelection('<strong>', '</strong>', 'bold text')}
+            onClick={() => wrapSelection('<strong>', '</strong>')}
             className="rounded p-1.5 text-secondary hover:bg-canvas hover:text-primary disabled:opacity-40"
           >
             <Bold className="h-3.5 w-3.5" />
@@ -97,7 +98,7 @@ export function RichTextEditor({
             type="button"
             disabled={isEncrypted || mode === 'preview'}
             aria-label="Italic"
-            onClick={() => wrapSelection('<em>', '</em>', 'italic text')}
+            onClick={() => wrapSelection('<em>', '</em>')}
             className="rounded p-1.5 text-secondary hover:bg-canvas hover:text-primary disabled:opacity-40"
           >
             <Italic className="h-3.5 w-3.5" />
@@ -106,7 +107,7 @@ export function RichTextEditor({
             type="button"
             disabled={isEncrypted || mode === 'preview'}
             aria-label="Heading 2"
-            onClick={() => wrapSelection('\n<h2>', '</h2>\n', 'Heading')}
+            onClick={() => wrapSelection('\n<h2>', '</h2>\n')}
             className="rounded p-1.5 text-secondary hover:bg-canvas hover:text-primary disabled:opacity-40"
           >
             <Heading2 className="h-3.5 w-3.5" />
@@ -115,7 +116,7 @@ export function RichTextEditor({
             type="button"
             disabled={isEncrypted || mode === 'preview'}
             aria-label="Heading 3"
-            onClick={() => wrapSelection('\n<h3>', '</h3>\n', 'Subheading')}
+            onClick={() => wrapSelection('\n<h3>', '</h3>\n')}
             className="rounded p-1.5 text-secondary hover:bg-canvas hover:text-primary disabled:opacity-40"
           >
             <Heading3 className="h-3.5 w-3.5" />
@@ -124,7 +125,7 @@ export function RichTextEditor({
             type="button"
             disabled={isEncrypted || mode === 'preview'}
             aria-label="Bullet list item"
-            onClick={() => wrapSelection('\n<ul><li>', '</li></ul>\n', 'Point')}
+            onClick={() => wrapSelection('\n<ul><li>', '</li></ul>\n')}
             className="rounded p-1.5 text-secondary hover:bg-canvas hover:text-primary disabled:opacity-40"
           >
             <List className="h-3.5 w-3.5" />
@@ -133,7 +134,7 @@ export function RichTextEditor({
             type="button"
             disabled={isEncrypted || mode === 'preview'}
             aria-label="Blockquote"
-            onClick={() => wrapSelection('\n<blockquote>', '</blockquote>\n', 'Quote')}
+            onClick={() => wrapSelection('\n<blockquote>', '</blockquote>\n')}
             className="rounded p-1.5 text-secondary hover:bg-canvas hover:text-primary disabled:opacity-40"
           >
             <Quote className="h-3.5 w-3.5" />
@@ -152,7 +153,7 @@ export function RichTextEditor({
               type="button"
               disabled={isEncrypted}
               onClick={onInsertTimestamp}
-              className="ml-1 inline-flex items-center gap-1 rounded bg-accent px-2 py-1 text-[11px] font-semibold text-white disabled:opacity-40"
+              className="ml-1 inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-accent-ink disabled:opacity-40"
             >
               <Clock className="h-3 w-3" /> + Timestamp
             </button>

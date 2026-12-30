@@ -601,7 +601,7 @@ export function AdminConsolePage() {
           <h2 className="text-2xl font-bold tracking-tight">Admin &amp; Moderation Console</h2>
           <p className="text-xs text-secondary">
             Active role: <strong className="uppercase text-accent">{role}</strong> · Anonymous
-            identities hidden from regular Moderators (`OD-05`).
+            identities remain hidden from regular moderators.
           </p>
         </div>
       </div>
@@ -629,7 +629,7 @@ export function AdminConsolePage() {
               aria-selected={tab === id}
               onClick={() => setTab(id)}
               className={`rounded-lg px-3 py-2 text-xs font-semibold ${
-                tab === id ? 'bg-accent text-white' : 'text-secondary hover:text-primary'
+                tab === id ? 'bg-accent text-accent-ink' : 'text-secondary hover:text-primary'
               }`}
             >
               {label}
@@ -671,7 +671,7 @@ export function AdminConsolePage() {
 
           {isAdmin && (
             <div className="rounded-lg border border-warning/30 bg-warning/5 p-3 space-y-2 text-xs">
-              <p className="font-semibold text-warning">Admin Break-Glass Justification (`OD-05`)</p>
+              <p className="font-semibold text-warning">Admin Break-Glass Justification</p>
               <input
                 type="text"
                 value={revealReason}
@@ -712,7 +712,7 @@ export function AdminConsolePage() {
                   {contextByReport[rep.id] && (
                     <div className="space-y-1 rounded border border-border bg-surface p-2">
                       <p className="text-[10px] font-semibold uppercase text-secondary">
-                        Context (±3 messages, masked per OD-05)
+                        Context (±3 messages, anonymous identities masked)
                       </p>
                       {contextByReport[rep.id]!.map((ctx) => (
                         <p
@@ -874,8 +874,7 @@ export function AdminConsolePage() {
             <div className="space-y-1">
               <h3 className="text-sm font-semibold">YouTube Channel Whitelist &amp; Quota</h3>
               <p className="text-xs text-secondary">
-                Free tier: 10,000 units/day (`search.list` forbidden per `ADR-0003`; 50 channels × 4
-                syncs/day ≈ 240–600 units/day).
+                Free tier: 10,000 units/day (scheduled playlist sync only; search API disabled).
               </p>
             </div>
             <button
@@ -933,7 +932,7 @@ export function AdminConsolePage() {
               <option value="worship">Worship</option>
               <option value="daily_fresh">Daily Fresh</option>
             </select>
-            <button type="submit" className="rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white">
+            <button type="submit" className="rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-accent-ink">
               Add Channel
             </button>
           </form>
@@ -1140,7 +1139,7 @@ export function AdminConsolePage() {
           )}
 
           <div className="flex flex-wrap gap-2">
-            <button type="submit" className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white">
+            <button type="submit" className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-ink">
               Validate Ingestion Metadata
             </button>
             <button
@@ -1154,7 +1153,7 @@ export function AdminConsolePage() {
         </form>
 
         <section className="space-y-3 rounded-xl border border-border bg-surface p-4 text-xs">
-          <h3 className="text-sm font-semibold">Curated Catalog Entry CRUD (`FR-ADM-02`)</h3>
+          <h3 className="text-sm font-semibold">Curated Catalog Entries</h3>
           <div className="flex flex-wrap gap-2">
             <select
               value={catalogKind}

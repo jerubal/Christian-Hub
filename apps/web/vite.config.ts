@@ -46,6 +46,15 @@ export default defineConfig({
               expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
             },
           },
+          {
+            // Cache serene cover artwork locally for offline playback/browsing
+            urlPattern: ({ url }) => url.pathname.startsWith('/artwork/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'media-artwork',
+              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
         ],
       },
     }),

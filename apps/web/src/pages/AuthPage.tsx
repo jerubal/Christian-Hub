@@ -40,7 +40,7 @@ export function AuthPage() {
         <h2 className="text-xl font-bold">You are already signed in</h2>
         <p className="text-sm text-secondary">Continue to your daily devotion dashboard or adjust your account in Settings.</p>
         <div className="flex gap-2">
-          <Link to="/" className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white">
+          <Link to="/" className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink">
             Go to Today
           </Link>
           <Link to="/settings" className="rounded-lg border border-border px-4 py-2 text-sm font-medium">
@@ -126,25 +126,23 @@ export function AuthPage() {
   return (
     <section className="mx-auto max-w-md space-y-5">
       <div className="space-y-1">
-        <h2 className="text-2xl font-bold tracking-tight">
+        <h2 className="text-3xl font-bold tracking-tight text-primary">
           {mode === 'signin' && 'Sign in'}
           {mode === 'signup' && 'Create your account'}
           {mode === 'forgot' && 'Reset your password'}
         </h2>
         <p className="text-sm text-secondary">
-          Guests can browse the Bible, Today dashboard, and public videos without signing in.
+          Read Scripture, browse public media, and explore freely without an account.
         </p>
       </div>
 
       {!configured && (
-        <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
-          Live authentication requires <code>VITE_SUPABASE_URL</code> and{' '}
-          <code>VITE_SUPABASE_ANON_KEY</code> in <code>apps/web/.env.local</code>. Forms and
-          validation remain previewable below.
+        <div role="status" className="rounded-2xl border border-warning/30 bg-warning/10 p-3.5 text-xs text-warning">
+          Preview mode: live sign-in requires connecting your backend keys in settings. Forms and validation remain interactive below.
         </div>
       )}
 
-      <div role="tablist" aria-label="Authentication mode" className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface p-1">
+      <div role="tablist" aria-label="Authentication mode" className="grid grid-cols-3 gap-1 rounded-full border border-border bg-surface p-1">
         {(
           [
             ['signin', 'Sign In'],
@@ -162,8 +160,8 @@ export function AuthPage() {
               setError(null);
               setStatusMessage(null);
             }}
-            className={`rounded-lg py-2 text-xs font-semibold ${
-              mode === id ? 'bg-accent text-white' : 'text-secondary hover:text-primary'
+            className={`min-h-[38px] rounded-full text-xs font-semibold transition-all ${
+              mode === id ? 'bg-accent text-accent-ink shadow-sm' : 'text-secondary hover:text-primary'
             }`}
           >
             {label}
@@ -171,7 +169,7 @@ export function AuthPage() {
         ))}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4 rounded-xl border border-border bg-surface p-5">
+      <form onSubmit={handleSubmit} className="space-y-4 rounded-3xl border border-border bg-surface p-6">
         {mode === 'signup' && (
           <label className="block space-y-1">
             <span className="text-sm font-medium">Display Name</span>
@@ -274,7 +272,7 @@ export function AuthPage() {
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+          className="min-h-[46px] w-full rounded-full bg-accent px-4 text-sm font-semibold text-accent-ink disabled:opacity-60"
         >
           {submitting
             ? 'Please wait…'
@@ -294,15 +292,24 @@ export function AuthPage() {
               type="button"
               disabled={submitting}
               onClick={handleGoogle}
-              className="w-full rounded-lg border border-border bg-canvas px-4 py-2.5 text-sm font-medium text-primary hover:bg-surface disabled:opacity-60"
+              className="min-h-[44px] w-full rounded-full border border-border bg-elevated px-4 text-sm font-medium text-primary hover:border-accent disabled:opacity-60"
             >
-              Continue with Google OAuth
+              Continue with Google
             </button>
             <p className="text-center text-[11px] text-secondary">
-              Google OAuth signups confirm age &amp; Terms during onboarding.
+              Google sign-ups confirm age &amp; Terms during onboarding.
             </p>
           </>
         )}
+
+        <div className="border-t border-border pt-3 text-center">
+          <Link
+            to={redirectTarget.startsWith('/') ? redirectTarget : '/bible'}
+            className="text-xs font-semibold text-accent hover:underline"
+          >
+            Continue as guest
+          </Link>
+        </div>
       </form>
     </section>
   );

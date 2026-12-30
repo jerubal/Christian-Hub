@@ -141,7 +141,7 @@ export function OnboardingPage() {
                   onClick={() => toggleTopic(topic)}
                   className={`rounded-full border px-3 py-1.5 text-xs font-medium ${
                     selected
-                      ? 'border-accent bg-accent text-white'
+                      ? 'border-accent bg-accent text-accent-ink'
                       : 'border-border bg-canvas text-secondary'
                   }`}
                 >
@@ -173,7 +173,7 @@ export function OnboardingPage() {
               className="w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm text-primary"
             />
             <span className="block text-[11px] text-secondary">
-              Push delivery activates in Phase 2 (`FR-NTF-01`).
+              We&apos;ll only ask for notification permission after you opt in.
             </span>
           </label>
         </div>
@@ -207,13 +207,24 @@ export function OnboardingPage() {
           </p>
         )}
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-        >
-          {submitting ? 'Saving…' : 'Save & Continue'}
-        </button>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="min-h-[46px] flex-1 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink disabled:opacity-60"
+          >
+            {submitting ? 'Saving…' : 'Save & Continue'}
+          </button>
+          <Link
+            to="/"
+            className="inline-flex min-h-[46px] items-center justify-center rounded-full border border-border bg-elevated px-5 text-sm font-medium text-primary hover:border-accent"
+          >
+            Skip for now
+          </Link>
+        </div>
+        <p className="text-center text-[11px] text-secondary">
+          Topics and reminders are optional — change them anytime in Settings.
+        </p>
       </form>
     </section>
   );

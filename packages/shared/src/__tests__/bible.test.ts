@@ -62,13 +62,18 @@ describe('Bible helpers & search', () => {
     expect(bookOnly.total).toBe(0);
   });
 
-  it('splits XSS-safe match highlight segments', () => {
-    const segs = splitHighlightSegments('For God so loved the world', ['God', 'world']);
+  it('splits XSS-safe match highlight segments using word boundaries', () => {
+    const segs = splitHighlightSegments('For God so loved the world with the Father', ['God', 'the', 'world']);
     expect(segs).toEqual([
       { text: 'For ', match: false },
       { text: 'God', match: true },
-      { text: ' so loved the ', match: false },
+      { text: ' so loved ', match: false },
+      { text: 'the', match: true },
+      { text: ' ', match: false },
       { text: 'world', match: true },
+      { text: ' with ', match: false },
+      { text: 'the', match: true },
+      { text: ' Father', match: false },
     ]);
   });
 });
