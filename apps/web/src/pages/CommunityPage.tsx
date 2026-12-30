@@ -951,8 +951,17 @@ export function CommunityPage() {
               {pendingCard && (
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/5 px-3 py-2 text-xs">
                   <span>
-                    Attached <strong>{pendingCard.type.replace('_', ' ')}</strong>:{' '}
-                    {pendingCard.payload.title}
+                    Attached{' '}
+                    <strong>
+                      {pendingCard.type === 'audio_ts'
+                        ? 'audio clip'
+                        : pendingCard.type === 'bible_verse'
+                          ? 'Bible verse'
+                          : pendingCard.type === 'youtube_video'
+                            ? 'video'
+                            : 'book quote'}
+                    </strong>
+                    : {pendingCard.payload.title}
                   </span>
                   <button type="button" onClick={() => setPendingCard(null)} aria-label="Remove card">
                     <X className="h-3.5 w-3.5" />

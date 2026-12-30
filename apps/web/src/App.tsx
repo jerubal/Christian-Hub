@@ -9,7 +9,27 @@ import { HomePage } from './pages/HomePage';
 import { NotFoundPage } from './pages/Pages';
 
 const BiblePage = lazy(() => import('./pages/BiblePage').then((m) => ({ default: m.BiblePage })));
-const MediaPage = lazy(() => import('./pages/MediaPage').then((m) => ({ default: m.MediaPage })));
+const MediaHomePage = lazy(() =>
+  import('./features/media/routes/MediaHomePage').then((m) => ({ default: m.MediaHomePage }))
+);
+const MediaSearchPage = lazy(() =>
+  import('./features/media/routes/MediaSearchPage').then((m) => ({ default: m.MediaSearchPage }))
+);
+const MediaLibraryPage = lazy(() =>
+  import('./features/media/routes/MediaLibraryPage').then((m) => ({ default: m.MediaLibraryPage }))
+);
+const MediaTrackDetailPage = lazy(() =>
+  import('./features/media/routes/MediaTrackDetailPage').then((m) => ({ default: m.MediaTrackDetailPage }))
+);
+const MediaCollectionPage = lazy(() =>
+  import('./features/media/routes/MediaCollectionPage').then((m) => ({ default: m.MediaCollectionPage }))
+);
+const MediaCreatorPage = lazy(() =>
+  import('./features/media/routes/MediaCreatorPage').then((m) => ({ default: m.MediaCreatorPage }))
+);
+const MediaVideosPage = lazy(() =>
+  import('./features/media/routes/MediaVideosPage').then((m) => ({ default: m.MediaVideosPage }))
+);
 const VideoDetailPage = lazy(() =>
   import('./pages/VideoDetailPage').then((m) => ({ default: m.VideoDetailPage }))
 );
@@ -81,8 +101,15 @@ export function App() {
                   <Route path="/bible" element={<BiblePage />} />
                   <Route path="/bible/:translation" element={<BiblePage />} />
                   <Route path="/bible/:translation/:osis" element={<BiblePage />} />
-                  <Route path="/media" element={<MediaPage />} />
-                  <Route path="/audio/:id" element={<MediaPage />} />
+                  <Route path="/media" element={<MediaHomePage />} />
+                  <Route path="/media/search" element={<MediaSearchPage />} />
+                  <Route path="/media/library" element={<MediaLibraryPage />} />
+                  <Route path="/media/track/:id" element={<MediaTrackDetailPage />} />
+                  <Route path="/media/playlist/:id" element={<MediaCollectionPage kind="playlist" />} />
+                  <Route path="/media/series/:id" element={<MediaCollectionPage kind="series" />} />
+                  <Route path="/media/creator/:id" element={<MediaCreatorPage />} />
+                  <Route path="/media/videos" element={<MediaVideosPage />} />
+                  <Route path="/audio/:id" element={<MediaTrackDetailPage />} />
                   <Route path="/video/:id" element={<VideoDetailPage />} />
                   <Route path="/library" element={<LibraryPage />} />
                   <Route path="/library/:bookId" element={<LibraryPage />} />

@@ -2,6 +2,7 @@ export * from './types';
 export * from './auth';
 export * from './bible';
 export * from './media';
+export * from './media-reducer';
 export * from './notebook';
 export * from './community';
 export * from './phase2';

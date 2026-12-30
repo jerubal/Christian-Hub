@@ -35,7 +35,7 @@ const PRIMARY_TABS = [
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const { authUser, isAuthenticated, isEmailVerified, profile, role } = useAuth();
-  const { notice, clearNotice, expanded } = useMediaFocus();
+  const { notice, clearNotice, expanded, currentTrack } = useMediaFocus();
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [unreadCount, setUnreadCount] = useState(0);
   const canModerate = hasMinRole(role, 'moderator');
@@ -252,7 +252,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <main id="main-content" className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 pb-40 lg:px-8 lg:py-7 lg:pb-28">
+        <main
+          id="main-content"
+          className={`mx-auto w-full max-w-5xl flex-1 px-4 py-5 lg:px-8 lg:py-7 ${
+            currentTrack ? 'pb-48 lg:pb-32' : 'pb-24 lg:pb-10'
+          }`}
+        >
           {children}
         </main>
 

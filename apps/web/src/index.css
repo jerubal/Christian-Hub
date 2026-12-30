@@ -97,3 +97,23 @@ input[type='range'].chub-scrubber::-moz-range-thumb {
   background: var(--accent-primary);
   cursor: pointer;
 }
+
+/* Subtle themed scrollbars so shelves fit the Evening Fellowship canvas */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-subtle) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: var(--border-subtle);
+  border-radius: 9999px;
+}
+input[type='search']::-webkit-search-cancel-button {
+  display: none;
+}

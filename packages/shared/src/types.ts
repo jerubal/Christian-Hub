@@ -43,6 +43,12 @@ export interface ChatMessagePublic {
   created_at: string;
 }
 
+export interface AudioScriptureRef {
+  osis_range: string;
+  label: string;
+  start_sec?: number | null;
+}
+
 export interface AudioTrackSummary {
   id: string;
   title: string;
@@ -51,6 +57,18 @@ export interface AudioTrackSummary {
   duration_sec: number;
   stream_url: string;
   artwork_url?: string | null;
+  creator_id?: string | null;
+  series_id?: string | null;
+  series_position?: number | null;
+  language?: string;
+  description?: string;
+  published_at?: string | null;
+  file_size_bytes?: number | null;
+  license_type?: LicenseType;
+  attribution?: string;
+  topics?: string[];
+  scripture_refs?: AudioScriptureRef[];
+  source_kind?: 'builtin' | 'r2';
 }
 
 export interface YouTubeVideoSummary {

@@ -5,7 +5,7 @@
 
 begin;
 
-select plan(20);
+select plan(24);
 
 -- 1. Every public table must have RLS enabled
 select is(
@@ -131,6 +131,30 @@ select ok(
 select ok(
   not has_function_privilege('anon', 'public.remove_room_member(uuid, uuid)', 'EXECUTE'),
   'anon role cannot execute remove_room_member'
+);
+
+-- 21. Transactional playlist save RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.save_playlist_tracks_tx(uuid, text, text, uuid[])', 'EXECUTE'),
+  'anon role cannot execute save_playlist_tracks_tx'
+);
+
+-- 22. Listening history clear RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.delete_listening_history()', 'EXECUTE'),
+  'anon role cannot execute delete_listening_history'
+);
+
+-- 23. content_editor role value exists in user_role enum
+select ok(
+  exists(select 1 from pg_enum e join pg_type t on t.oid = e.enumtypid where t.typname = 'user_role' and e.enumlabel = 'content_editor'),
+  'user_role enum includes content_editor'
+);
+
+-- 24. audio_tracks search_tsv column exists
+select ok(
+  exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'audio_tracks' and column_name = 'search_tsv'),
+  'audio_tracks includes generated search_tsv column'
 );
 
 select * from finish();

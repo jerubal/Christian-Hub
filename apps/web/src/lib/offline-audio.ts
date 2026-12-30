@@ -26,23 +26,45 @@ export async function getOfflineAudioUsageBytes(): Promise<{
 }
 
 export async function downloadTrackOffline(
-  track: AudioTrackSummary
+  track: AudioTrackSummary,
+  options?: {
+    signal?: AbortSignal;
+    onProgress?: (loadedBytes: number, totalBytes: number | null) => void;
+  }
 ): Promise<{ ok: boolean; error?: string }> {
   if (!track.stream_url) {
-    return {
-      ok: false,
-      error: 'Demo tracks have no hosted R2 audio stream URL yet. Connect Cloudflare R2 to enable real offline audio downloads.',
-    };
+    return { ok: false, error: 'This track has no downloadable audio stream yet.' };
   }
   try {
-    const res = await fetch(track.stream_url);
+    const res = await fetch(track.stream_url, { signal: options?.signal });
     if (!res.ok) return { ok: false, error: `Download failed (${res.status})` };
-    const blob = await res.blob();
+
+    const totalHeader = res.headers.get('content-length');
+    const totalBytes = totalHeader ? Number(totalHeader) : null;
+    let blob: Blob;
+
+    if (res.body && options?.onProgress) {
+      const reader = res.body.getReader();
+      const chunks: BlobPart[] = [];
+      let loaded = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          loaded += value.byteLength;
+          options.onProgress(loaded, totalBytes);
+        }
+      }
+      blob = new Blob(chunks, { type: res.headers.get('content-type') ?? 'audio/mpeg' });
+    } else {
+      blob = await res.blob();
+    }
 
     if (navigator.storage?.estimate) {
       const est = await navigator.storage.estimate();
       if (est.quota && est.usage !== undefined && est.usage + blob.size > est.quota) {
-        return { ok: false, error: 'Not enough device storage quota remaining.' };
+        return { ok: false, error: 'Not enough device storage space remaining.' };
       }
     }
 
@@ -53,6 +75,9 @@ export async function downloadTrackOffline(
     });
     return { ok: true };
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { ok: false, error: 'Download cancelled.' };
+    }
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Unable to download track offline.',
@@ -68,12 +93,8 @@ export async function clearAllOfflineAudio(): Promise<void> {
   await localDb.audio_offline.clear();
 }
 
-export async function cleanupRevokedOfflineAudio(activePublishedTrackIds: readonly string[]): Promise<number> {
-  const allowed = new Set(activePublishedTrackIds);
-  const rows = await localDb.audio_offline.toArray();
-  const revoked = rows.filter((r) => !allowed.has(r.track_id)).map((r) => r.track_id);
-  if (revoked.length > 0) {
-    await localDb.audio_offline.bulkDelete(revoked);
+export async function removeCollectionOfflineAudio(trackIds: readonly string[]): Promise<void> {
+  if (trackIds.length > 0) {
+    await localDb.audio_offline.bulkDelete([...trackIds]);
   }
-  return revoked.length;
 }

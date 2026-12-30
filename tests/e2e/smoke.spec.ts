@@ -36,10 +36,12 @@ test.describe('Christian Society Hub smoke & accessibility E2E', () => {
     await expect(page.getByRole('heading', { name: 'Spiritual Notebook' })).toBeVisible();
   });
 
-  test('switches media tabs and shows persistent mini-player on play', async ({ page }) => {
+  test('renders Listen / Watch switch, real audio catalog, and persistent mini-player', async ({ page }) => {
     await page.goto('/media');
     await expect(page.getByRole('heading', { name: 'Media' })).toBeVisible();
-    await page.getByRole('button', { name: 'Play All' }).click();
+    await expect(page.getByRole('tab', { name: 'Listen' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Watch' })).toBeVisible();
+    await page.getByRole('button', { name: /Help from on High/i }).first().click();
     await expect(page.getByRole('region', { name: 'Hosted audio mini-player' })).toBeVisible();
   });
 

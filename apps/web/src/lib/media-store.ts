@@ -4,95 +4,50 @@ import type {
   VideoTimestampChip,
   YouTubeVideoSummary,
 } from '@christian-hub/shared';
+import { BUILTIN_AUDIO_TRACKS, BUILTIN_PLAYLISTS } from '../features/media/data/builtin-audio';
+import { loadMediaCatalog, savePersonalPlaylistTx } from '../features/media/data/media-repository';
 import { localDb } from './db';
 import { supabase } from './supabase';
 
-export const SAMPLE_AUDIO_TRACKS: AudioTrackSummary[] = [
-  {
-    id: 'demo-sermon-1',
-    title: 'Evening reflection',
-    speaker_or_artist: 'Hosted sermon audio',
-    category: 'sermon',
-    duration_sec: 1800,
-    stream_url: '',
-    artwork_url: '/artwork/evening-reflection.jpg',
-  },
-  {
-    id: 'demo-worship-1',
-    title: 'Quiet dawn worship',
-    speaker_or_artist: 'Evening devotion & praise',
-    category: 'worship',
-    duration_sec: 420,
-    stream_url: '',
-    artwork_url: '/artwork/quiet-dawn-worship.jpg',
-  },
-  {
-    id: 'demo-sermon-2',
-    title: 'Walking through John 3',
-    speaker_or_artist: 'Hosted sermon audio',
-    category: 'sermon',
-    duration_sec: 2130,
-    stream_url: '',
-    artwork_url: '/artwork/evening-reflection.jpg',
-  },
-];
-
-export const SAMPLE_CURATED_PLAYLISTS: PlaylistRecord[] = [
-  {
-    id: 'curated-morning',
-    title: 'Worship',
-    description: 'Peaceful praise and quiet Scripture meditation.',
-    is_curated: true,
-    track_ids: ['demo-worship-1', 'demo-sermon-1'],
-    updated_at: '2026-12-30T00:00:00Z',
-  },
-  {
-    id: 'curated-study',
-    title: 'Evening devotion',
-    description: 'End the day anchored in the Psalms and Gospels.',
-    is_curated: true,
-    track_ids: ['demo-sermon-1', 'demo-sermon-2'],
-    updated_at: '2026-12-30T00:00:00Z',
-  },
-];
+export { BUILTIN_AUDIO_TRACKS, BUILTIN_PLAYLISTS };
 
 /**
- * Sample feed metadata for previewing the Media Hub before running the
+ * Sample feed metadata for previewing the Watch tab before running the
  * scheduled YouTube sync worker against live Supabase credentials.
  */
 export const SAMPLE_YOUTUBE_VIDEOS: YouTubeVideoSummary[] = [
   {
     id: 'sample-vid-1',
     youtube_video_id: 'aqz-KE-bpKQ',
-    title: 'Sample Embed Preview — Sunday Preaching Layout',
-    channel_name: 'Demo Channel (Run YouTube Sync Worker)',
+    title: 'Sunday Preaching — Preview Video',
+    channel_name: 'Guest Pulpit',
     category: 'daily_fresh',
     duration_sec: 596,
     view_count: 14200,
     published_at: '2026-12-29T08:00:00Z',
-    thumbnail_url: null,
+    thumbnail_url: '/artwork/evening-reflection.jpg',
   },
   {
     id: 'sample-vid-2',
     youtube_video_id: 'M7lc1UVf-VE',
-    title: 'Sample Worship & Official IFrame API Check',
-    channel_name: 'Demo Worship Channel',
+    title: 'Evening Worship Session — Preview Video',
+    channel_name: 'Worship Collective',
     category: 'worship',
     duration_sec: 1380,
     view_count: 89300,
     published_at: '2026-12-27T18:00:00Z',
-    thumbnail_url: null,
+    thumbnail_url: '/artwork/quiet-dawn-worship.jpg',
   },
   {
     id: 'sample-vid-3',
     youtube_video_id: 'YE7VzlLtp-4',
-    title: 'Short Devotional Clip (<= 90s Demo)',
-    channel_name: 'Demo Shorts Feed',
+    title: 'Short Devotional Clip',
+    channel_name: 'Daily Devotion Shorts',
     category: 'short_clip',
     duration_sec: 60,
     view_count: 25400,
     published_at: '2026-12-30T06:00:00Z',
-    thumbnail_url: null,
+    thumbnail_url: '/artwork/evening-reflection.jpg',
   },
 ];
 
@@ -120,52 +75,11 @@ export async function loadAudioCatalog(): Promise<{
   curated: PlaylistRecord[];
   isSampleData: boolean;
 }> {
-  if (supabase) {
-    const [trackRes, plRes] = await Promise.all([
-      supabase
-        .from('audio_tracks')
-        .select('id, title, speaker_or_artist, category, duration_sec, r2_object_key, artwork_key')
-        .eq('is_published', true)
-        .order('created_at', { ascending: false })
-        .limit(100),
-      supabase
-        .from('playlists')
-        .select('id, title, description, updated_at, playlist_tracks(track_id, position)')
-        .eq('is_curated', true),
-    ]);
-
-    const cdnBase = (import.meta.env.VITE_R2_PUBLIC_CDN_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
-    if (!trackRes.error && (trackRes.data?.length ?? 0) > 0) {
-      const tracks: AudioTrackSummary[] = trackRes.data!.map((row) => ({
-        id: String(row.id),
-        title: String(row.title),
-        speaker_or_artist: String(row.speaker_or_artist),
-        category: String(row.category),
-        duration_sec: Number(row.duration_sec),
-        stream_url: cdnBase ? `${cdnBase}/${String(row.r2_object_key)}` : '',
-        artwork_url: cdnBase && row.artwork_key ? `${cdnBase}/${String(row.artwork_key)}` : null,
-      }));
-      const curated: PlaylistRecord[] = (plRes.data ?? []).map((pl) => {
-        const pt = ((pl.playlist_tracks ?? []) as Array<{ track_id: string; position: number }>).sort(
-          (a, b) => a.position - b.position
-        );
-        return {
-          id: String(pl.id),
-          title: String(pl.title),
-          description: String(pl.description ?? ''),
-          is_curated: true,
-          track_ids: pt.map((p) => p.track_id),
-          updated_at: String(pl.updated_at),
-        };
-      });
-      return { tracks, curated, isSampleData: false };
-    }
-  }
-
+  const cat = await loadMediaCatalog();
   return {
-    tracks: SAMPLE_AUDIO_TRACKS,
-    curated: SAMPLE_CURATED_PLAYLISTS,
-    isSampleData: true,
+    tracks: cat.tracks,
+    curated: cat.curatedPlaylists,
+    isSampleData: cat.source === 'builtin',
   };
 }
 
@@ -201,30 +115,8 @@ export async function savePersonalPlaylist(
   record: PlaylistRecord,
   userId?: string | null
 ): Promise<PlaylistRecord> {
-  const updated: PlaylistRecord = { ...record, updated_at: new Date().toISOString() };
-  const local = readLocalPlaylists();
-  const idx = local.findIndex((p) => p.id === updated.id);
-  if (idx >= 0) local[idx] = updated;
-  else local.unshift(updated);
-  writeLocalPlaylists(local);
-
-  if (supabase && userId && /^[0-9a-f-]{36}$/i.test(updated.id)) {
-    await supabase.from('playlists').upsert({
-      id: updated.id,
-      owner_id: userId,
-      is_curated: false,
-      title: updated.title,
-      description: updated.description,
-    });
-    await supabase.from('playlist_tracks').delete().eq('playlist_id', updated.id);
-    const uuidTracks = updated.track_ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
-    if (uuidTracks.length > 0) {
-      await supabase.from('playlist_tracks').insert(
-        uuidTracks.map((track_id, position) => ({ playlist_id: updated.id, track_id, position }))
-      );
-    }
-  }
-  return updated;
+  const res = await savePersonalPlaylistTx(record, userId);
+  return res.playlist;
 }
 
 export async function deletePersonalPlaylist(id: string, userId?: string | null): Promise<void> {
@@ -329,7 +221,6 @@ export async function saveVideoSermonNote(
   const updated: VideoSermonNote = { ...note, updated_at: new Date().toISOString() };
   await localDb.meta.put({ key: sermonNoteKey(videoId), value: JSON.stringify(updated) });
 
-  // Mirror summary into notes_cache so Sprint 4 Notebook picks it up immediately
   await localDb.notes_cache.put({
     id: updated.id,
     template: 'sermon',
@@ -345,7 +236,6 @@ export async function saveVideoSermonNote(
     pending_sync: true,
   });
 
-  // Also link canonical youtube_ts reference chips cleanly if not yet saved
   const existingRefs = await localDb.note_references.where('note_id').equals(updated.id).toArray();
   const knownSec = new Set(existingRefs.map((r) => `${r.ref_type}:${r.position_sec}`));
   for (const chip of updated.timestamps) {
