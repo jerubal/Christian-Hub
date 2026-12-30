@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { formatOsisDisplay, type ThemeMode } from '@christian-hub/shared';
+import { formatOsisDisplay } from '@christian-hub/shared';
 import { useMediaFocus } from '../context/MediaFocusContext';
-import { useTheme } from '../context/ThemeContext';
-import { isSupabaseConfigured } from '../lib/supabase';
 
 const DEMO_TRACK = {
   id: 'demo-sermon-1',
@@ -168,48 +166,6 @@ export function NotebookPage() {
         Supports four templates (Sermon Notes, Prayer Journal, SOAP Devotion, Free Diary), strict
         owner-only RLS, and normalized multi-reference linking (`note_references`).
       </p>
-    </section>
-  );
-}
-
-export function SettingsPage() {
-  const { t } = useTranslation();
-  const { theme, setTheme } = useTheme();
-  const options: ThemeMode[] = ['light', 'dark', 'sepia'];
-
-  return (
-    <section className="space-y-5">
-      <h2 className="text-2xl font-bold tracking-tight">{t('settings.title')}</h2>
-
-      <div className="rounded-xl border border-border bg-surface p-5">
-        <h3 className="text-sm font-semibold">{t('settings.theme')}</h3>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {options.map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => setTheme(opt)}
-              aria-pressed={theme === opt}
-              className={`rounded-lg border px-4 py-2 text-sm font-medium ${
-                theme === opt
-                  ? 'border-accent bg-accent text-white'
-                  : 'border-border bg-canvas text-primary'
-              }`}
-            >
-              {t(`settings.${opt}`)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-border bg-surface p-5">
-        <h3 className="text-sm font-semibold">{t('settings.supabaseStatus')}</h3>
-        <p className="mt-1 text-sm text-secondary">
-          {isSupabaseConfigured
-            ? 'Supabase environment variables detected.'
-            : 'Not configured yet — copy .env.example to apps/web/.env.local to connect live Auth & DB.'}
-        </p>
-      </div>
     </section>
   );
 }

@@ -172,4 +172,4 @@ erDiagram
 4. **Private Notes Isolation:** Even `admin` and `moderator` roles have **no** RLS policy granting `SELECT` on `notes` or `note_references`.
 5. **Audit Log Immutability:** Trigger rejects all `UPDATE`/`DELETE` statements on `admin_audit_logs`.
 
-*(For complete executable SQL DDL, triggers, view definitions, and RLS policies, see [schema.sql](./schema.sql).)*
+*(For complete executable SQL DDL, triggers, view definitions, and RLS policies, see [schema.sql](./schema.sql), `supabase/migrations/0001_initial_schema.sql`, and `supabase/migrations/0002_auth_profile_and_deletion.sql` for the Auth signup trigger, `accept_terms`, `export_my_data`, and `request_account_deletion` RPCs.)*

@@ -8,10 +8,14 @@ import {
   MessageSquareHeart,
   NotebookPen,
   Settings,
+  ShieldCheck,
+  UserCircle2,
   WifiOff,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { hasMinRole } from '@christian-hub/shared';
 import { MiniPlayer } from './MiniPlayer';
+import { useAuth } from '../context/AuthContext';
 import { useMediaFocus } from '../context/MediaFocusContext';
 
 const PRIMARY_TABS = [
@@ -24,8 +28,10 @@ const PRIMARY_TABS = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
+  const { isAuthenticated, isEmailVerified, profile, role } = useAuth();
   const { notice, clearNotice } = useMediaFocus();
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
+  const canModerate = hasMinRole(role, 'moderator');
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -94,6 +100,19 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Settings className="h-4 w-4" />
             {t('nav.settings')}
           </NavLink>
+          {canModerate && (
+            <NavLink
+              to="/admin"
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+                  isActive ? 'bg-accent/10 text-accent' : 'text-secondary hover:bg-canvas hover:text-primary'
+                }`
+              }
+            >
+              <ShieldCheck className="h-4 w-4" />
+              {t('nav.admin')}
+            </NavLink>
+          )}
         </nav>
       </aside>
 
@@ -105,6 +124,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             {t('app.name')} · Sprint 1 PWA Shell
           </span>
           <div className="flex items-center gap-1">
+            {isAuthenticated ? (
+              <NavLink
+                to="/settings"
+                aria-label="Account profile"
+                className="hidden items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-primary hover:bg-canvas sm:flex"
+              >
+                <UserCircle2 className="h-4 w-4 text-accent" />
+                <span className="max-w-[120px] truncate">{profile?.display_name ?? 'Member'}</span>
+              </NavLink>
+            ) : (
+              <NavLink
+                to="/auth"
+                className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                {t('nav.signIn')}
+              </NavLink>
+            )}
             <NavLink
               to="/notebook"
               aria-label={t('nav.notebook')}
@@ -121,6 +157,16 @@ export function AppShell({ children }: { children: ReactNode }) {
             </NavLink>
           </div>
         </header>
+
+        {isAuthenticated && !isEmailVerified && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="bg-warning/15 px-4 py-2 text-xs font-medium text-warning"
+          >
+            Please verify your email address to unlock posting, cloud sync, and private notebooks.
+          </div>
+        )}
 
         {!online && (
           <div

@@ -5,7 +5,7 @@
 
 begin;
 
-select plan(6);
+select plan(8);
 
 -- 1. Every public table must have RLS enabled
 select is(
@@ -47,6 +47,18 @@ select is(
   (select count(*)::int from public.chat_rooms where type = 'public'),
   4,
   'Four Phase 1 public chat rooms are seeded'
+);
+
+-- 7. Export and account deletion RPCs are revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.export_my_data()', 'EXECUTE'),
+  'anon role cannot execute export_my_data'
+);
+
+-- 8. Account deletion RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.request_account_deletion()', 'EXECUTE'),
+  'anon role cannot execute request_account_deletion'
 );
 
 select * from finish();

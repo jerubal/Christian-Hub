@@ -12,7 +12,9 @@
     "library": "Library",
     "community": "Community",
     "notebook": "Notebook",
-    "settings": "Settings"
+    "settings": "Settings",
+    "admin": "Admin",
+    "signIn": "Sign In"
   },
   "home": {
     "title": "Today",
