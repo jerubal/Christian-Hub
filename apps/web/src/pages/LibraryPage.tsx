@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
+  Download,
   Lock,
   NotebookPen,
   Receipt,
@@ -24,12 +25,16 @@ import {
   type PaymentProviderName,
 } from '@christian-hub/shared';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import {
+  cacheFreePdfOffline,
   createCheckoutOrder,
+  getCachedPdfBlob,
   getReadingProgress,
   loadActiveEntitlements,
   loadBookCatalog,
   loadMyOrders,
+  removeCachedPdf,
   requestSignedPaidPdfUrl,
   saveReadingProgress,
   startCheckoutSession,
@@ -39,6 +44,7 @@ type TierFilter = 'free' | 'paid' | 'orders' | 'all';
 
 export function LibraryPage() {
   const { authUser } = useAuth();
+  const { theme } = useTheme();
   const { bookId } = useParams<{ bookId?: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -64,6 +70,8 @@ export function LibraryPage() {
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [signedSession, setSignedSession] = useState<{ url: string; expires_at: string | null } | null>(null);
+  const [cachedPdfUrl, setCachedPdfUrl] = useState<string | null>(null);
+  const [pdfSavedOffline, setPdfSavedOffline] = useState(false);
 
   const reloadCatalog = useCallback(async () => {
     const [catRes, entRes, ordRes] = await Promise.all([
@@ -88,6 +96,29 @@ export function LibraryPage() {
   );
 
   const hasFullAccess = activeBook ? canAccessFullBook(activeBook.is_free, entitlements, activeBook.id) : false;
+
+  useEffect(() => {
+    if (!activeBook?.is_free) {
+      setCachedPdfUrl(null);
+      setPdfSavedOffline(false);
+      return;
+    }
+    let objUrl: string | null = null;
+    let active = true;
+    void getCachedPdfBlob(activeBook.id).then((blob) => {
+      if (!active || !blob) {
+        if (active) setPdfSavedOffline(false);
+        return;
+      }
+      objUrl = URL.createObjectURL(blob);
+      setCachedPdfUrl(objUrl);
+      setPdfSavedOffline(true);
+    });
+    return () => {
+      active = false;
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    };
+  }, [activeBook?.id, activeBook?.is_free]);
 
   useEffect(() => {
     if (!activeBook) return;
@@ -351,7 +382,15 @@ export function LibraryPage() {
       );
     }
 
-    const activePdfUrl = activeBook.is_free ? activeBook.pdf_url : (signedSession?.url ?? null);
+    const activePdfUrl = activeBook.is_free
+      ? (cachedPdfUrl ?? activeBook.pdf_url)
+      : (signedSession?.url ?? null);
+    const iframeThemeClass =
+      theme === 'dark'
+        ? 'invert hue-rotate-180'
+        : theme === 'sepia'
+          ? 'sepia-[.35]'
+          : '';
     const sampleText = activeBook.sample_pages?.[page - 1];
 
     return (
@@ -365,6 +404,37 @@ export function LibraryPage() {
             <ArrowLeft className="h-3.5 w-3.5" /> Back to Catalog
           </button>
           <div className="flex flex-wrap items-center gap-2">
+            {activeBook.is_free && activeBook.pdf_url && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (pdfSavedOffline) {
+                    await removeCachedPdf(activeBook.id);
+                    setCachedPdfUrl(null);
+                    setPdfSavedOffline(false);
+                  } else {
+                    const res = await cacheFreePdfOffline(activeBook.id, activeBook.pdf_url!);
+                    if (res.ok) {
+                      const blob = await getCachedPdfBlob(activeBook.id);
+                      if (blob) {
+                        setCachedPdfUrl(URL.createObjectURL(blob));
+                        setPdfSavedOffline(true);
+                      }
+                    } else {
+                      setCheckoutError(res.error ?? 'Offline caching failed.');
+                    }
+                  }
+                }}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
+                  pdfSavedOffline
+                    ? 'border-answered/50 text-answered'
+                    : 'border-border bg-surface'
+                }`}
+              >
+                <Download className="h-3.5 w-3.5" />
+                {pdfSavedOffline ? 'Saved Offline' : 'Save Offline'}
+              </button>
+            )}
             {!activeBook.is_free && (
               <button
                 type="button"
@@ -433,7 +503,7 @@ export function LibraryPage() {
           <iframe
             title={activeBook.title}
             src={`${activePdfUrl}#page=${page}${activeBook.is_free ? '' : '&toolbar=0'}`}
-            className="h-[68vh] w-full rounded-xl border border-border bg-surface"
+            className={`h-[68vh] w-full rounded-xl border border-border bg-surface ${iframeThemeClass}`}
           />
         ) : (
           <article

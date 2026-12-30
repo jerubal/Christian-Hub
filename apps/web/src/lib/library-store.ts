@@ -3,7 +3,37 @@ import type {
   OrderRecord,
   PaymentProviderName,
 } from '@christian-hub/shared';
+import { localDb } from './db';
 import { supabase } from './supabase';
+
+export async function cacheFreePdfOffline(bookId: string, pdfUrl: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(pdfUrl);
+    if (!res.ok) return { ok: false, error: `Download failed (${res.status})` };
+    const blob = await res.blob();
+    await localDb.reading_cache.put({
+      book_id: bookId,
+      blob,
+      cached_at: new Date().toISOString(),
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to cache PDF offline.' };
+  }
+}
+
+export async function getCachedPdfBlob(bookId: string): Promise<Blob | null> {
+  try {
+    const row = await localDb.reading_cache.get(bookId);
+    return row?.blob ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function removeCachedPdf(bookId: string): Promise<void> {
+  await localDb.reading_cache.delete(bookId);
+}
 
 export const SAMPLE_BOOKS: BookSummary[] = [
   {

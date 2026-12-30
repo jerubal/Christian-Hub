@@ -2,12 +2,15 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react';
 import {
   getE2eeVaultMeta,
+  hasBiometricPasskey,
   hasLocalPinLock,
   initializeE2eeVault,
   isPlatformBiometricAvailable,
+  registerBiometricPasskey,
   removeLocalPinLock,
   setLocalPinLock,
   unlockE2eeVault,
+  verifyBiometricPasskey,
   verifyLocalPinLock,
 } from '../lib/privacy-crypto';
 
@@ -58,10 +61,18 @@ export function NotebookPinGate({ onUnlock }: LockGateProps) {
           Unlock Notebook
         </button>
       </form>
-      {biometricAvailable && (
-        <p className="text-[11px] text-secondary">
-          Platform authenticator detected (native biometric prompt enabled in Capacitor builds).
-        </p>
+      {biometricAvailable && hasBiometricPasskey() && (
+        <button
+          type="button"
+          onClick={async () => {
+            const ok = await verifyBiometricPasskey();
+            if (ok) onUnlock();
+            else setError('Biometric verification failed or was cancelled.');
+          }}
+          className="w-full rounded-lg border border-accent px-4 py-2 text-xs font-semibold text-accent"
+        >
+          Unlock with Biometrics / Passkey
+        </button>
       )}
     </section>
   );
@@ -77,6 +88,11 @@ export function NotebookPrivacyPanel({ e2eeKey, onE2eeKeyChange, onLockNow }: Pr
   const [pinEnabled, setPinEnabled] = useState(hasLocalPinLock());
   const [newPin, setNewPin] = useState('');
   const [pinMsg, setPinMsg] = useState<string | null>(null);
+  const [bioReady, setBioReady] = useState(false);
+
+  useEffect(() => {
+    void isPlatformBiometricAvailable().then(setBioReady);
+  }, []);
 
   const [vaultMeta, setVaultMeta] = useState(() => getE2eeVaultMeta());
   const [passphrase, setPassphrase] = useState('');
@@ -163,6 +179,18 @@ export function NotebookPrivacyPanel({ e2eeKey, onE2eeKeyChange, onLockNow }: Pr
             >
               Remove PIN
             </button>
+            {bioReady && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await registerBiometricPasskey();
+                  setPinMsg(res.error ?? 'Platform biometric passkey registered.');
+                }}
+                className="rounded border border-accent px-3 py-1.5 text-xs font-medium text-accent"
+              >
+                Enable Biometrics
+              </button>
+            )}
           </div>
         ) : (
           <div className="flex gap-2">

@@ -5,7 +5,7 @@
 
 begin;
 
-select plan(14);
+select plan(16);
 
 -- 1. Every public table must have RLS enabled
 select is(
@@ -95,6 +95,18 @@ select ok(
 select ok(
   not has_function_privilege('anon', 'public.fulfill_paid_order(uuid, text, text, text)', 'EXECUTE'),
   'anon role cannot execute fulfill_paid_order'
+);
+
+-- 15. Moderation report context RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.get_report_context(uuid)', 'EXECUTE'),
+  'anon role cannot execute get_report_context'
+);
+
+-- 16. Housekeeping hard-purge RPC is revoked from authenticated clients
+select ok(
+  not has_function_privilege('authenticated', 'public.purge_expired_deletions()', 'EXECUTE'),
+  'authenticated role cannot execute purge_expired_deletions'
 );
 
 select * from finish();

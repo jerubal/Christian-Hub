@@ -155,7 +155,8 @@ export interface NoteFilter {
 export function filterNotes(
   notes: readonly NoteEntity[],
   refsByNote: ReadonlyMap<string, readonly NoteReferenceEntity[]>,
-  filter: NoteFilter
+  filter: NoteFilter,
+  decryptedBodyById?: ReadonlyMap<string, string>
 ): NoteEntity[] {
   const q = filter.query?.trim().toLowerCase() ?? '';
   const refNeedle = filter.refTarget?.trim().toLowerCase() ?? '';
@@ -184,10 +185,13 @@ export function filterNotes(
         return false;
       }
       if (q) {
-        // Encrypted notes cannot be keyword-matched server-side (plaintext absent)
+        // Encrypted notes are searched ONLY when client-side decrypted text is unlocked in memory
+        const searchableBody = note.is_encrypted
+          ? (decryptedBodyById?.get(note.id) ?? '')
+          : note.content_text;
         const haystack = [
           note.title,
-          note.is_encrypted ? '' : note.content_text,
+          searchableBody,
           ...refs.map((r) => `${buildReferenceLabel(r)} ${r.excerpt_text ?? ''}`),
         ]
           .join(' ')

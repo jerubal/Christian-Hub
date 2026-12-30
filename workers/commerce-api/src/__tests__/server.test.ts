@@ -15,7 +15,12 @@ describe('commerce-api HTTP server router', () => {
 
   const fakeStore: HttpCommerceStore = {
     async verifyBearerToken(header) {
-      return header === 'Bearer valid-jwt' ? { id: USER_ID, email: 'reader@example.org' } : null;
+      if (header === 'Bearer valid-jwt') return { id: USER_ID, email: 'reader@example.org' };
+      if (header === 'Bearer admin-jwt') return { id: '44444444-4444-4444-8444-444444444444', email: 'admin@example.org' };
+      return null;
+    },
+    async getUserRole(userId) {
+      return userId === '44444444-4444-4444-8444-444444444444' ? 'admin' : 'member';
     },
     async hasActiveEntitlement(_u, b) {
       return entitledBooks.has(b);
@@ -156,5 +161,31 @@ describe('commerce-api HTTP server router', () => {
     const signed = (await allowed.json()) as { ttl_sec: number; url: string };
     expect(signed.ttl_sec).toBe(900);
     expect(signed.url).toContain('X-Amz-Signature=');
+  });
+
+  it('enforces admin-only R2 quarantine upload URLs and exposes safe session metadata', async () => {
+    const memberDenied = await fetch(`${baseUrl}/api/v1/admin/media/upload-url`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'pdf', content_type: 'application/pdf', size_bytes: 1024 }),
+    });
+    expect(memberDenied.status).toBe(403);
+
+    const adminOk = await fetch(`${baseUrl}/api/v1/admin/media/upload-url`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer admin-jwt', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'pdf', content_type: 'application/pdf', size_bytes: 1024 }),
+    });
+    expect(adminOk.status).toBe(200);
+    const uploadJson = (await adminOk.json()) as { object_key: string; ttl_sec: number };
+    expect(uploadJson.object_key.startsWith('quarantine/pdf/')).toBe(true);
+    expect(uploadJson.ttl_sec).toBe(600);
+
+    const sessRes = await fetch(`${baseUrl}/api/v1/me/sessions`, {
+      headers: { Authorization: 'Bearer valid-jwt' },
+    });
+    expect(sessRes.status).toBe(200);
+    const sessJson = (await sessRes.json()) as { current: { user_id: string } };
+    expect(sessJson.current.user_id).toBe(USER_ID);
   });
 });

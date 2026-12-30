@@ -1,15 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Clock, MessageSquare, NotebookPen, Save } from 'lucide-react';
+import { ArrowLeft, Clock, MessageSquare, NotebookPen, Save, Send, Trash2 } from 'lucide-react';
 import {
+  checkChatContent,
   formatTimestamp,
   formatViewCount,
+  type ChatMessagePublic,
   type YouTubeVideoSummary,
 } from '@christian-hub/shared';
 import {
   YouTubeEmbedPlayer,
   type YouTubeEmbedHandle,
 } from '../components/YouTubeEmbedPlayer';
+import { useAuth } from '../context/AuthContext';
+import {
+  deleteRoomMessage,
+  loadRoomMessages,
+  postRoomMessage,
+} from '../lib/community-store';
 import {
   loadVideoById,
   loadVideoSermonNote,
@@ -30,8 +38,13 @@ export function VideoDetailPage() {
   const [loading, setLoading] = useState(true);
   const [panelTab, setPanelTab] = useState<PanelTab>('notes');
 
+  const { authUser, profile } = useAuth();
   const [note, setNote] = useState<VideoSermonNote | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [comments, setComments] = useState<ChatMessagePublic[]>([]);
+  const [commentInput, setCommentInput] = useState('');
+  const [commentError, setCommentError] = useState<string | null>(null);
+  const threadRoomId = video ? `video:${video.id}` : '';
 
   useEffect(() => {
     let active = true;
@@ -49,6 +62,36 @@ export function VideoDetailPage() {
       active = false;
     };
   }, [id]);
+
+  // Load per-video app-native discussion thread (FR-YT-04)
+  useEffect(() => {
+    if (!threadRoomId || panelTab !== 'discussion') return;
+    void loadRoomMessages(threadRoomId, 40).then(setComments);
+  }, [threadRoomId, panelTab]);
+
+  const handlePostComment = async (e: FormEvent) => {
+    e.preventDefault();
+    setCommentError(null);
+    if (!threadRoomId) return;
+    const check = checkChatContent(commentInput, { maskProfanity: true });
+    if (!check.cleanedText) return;
+    if (check.flaggedSpam) {
+      setCommentError(`Comment blocked: ${check.reasons.join(', ')}.`);
+      return;
+    }
+    const res = await postRoomMessage({
+      roomId: threadRoomId,
+      body: check.cleanedText,
+      isAnonymous: false,
+      userId: authUser?.id,
+      displayName: profile?.display_name ?? 'Member (Preview)',
+    });
+    if (res.error) setCommentError(res.error);
+    else if (res.message) {
+      setComments((prev) => [...prev, res.message!]);
+      setCommentInput('');
+    }
+  };
 
   // Debounced local autosave
   useEffect(() => {
@@ -223,16 +266,62 @@ export function VideoDetailPage() {
           )}
 
           {panelTab === 'discussion' && (
-            <section className="space-y-3 rounded-xl border border-border bg-surface p-4 text-sm text-secondary">
-              <h3 className="font-semibold text-primary">App-Native Discussion</h3>
-              <p className="text-xs leading-relaxed">
-                External YouTube comments are intentionally hidden to keep discussion
-                distraction-free and moderated (`FR-YT-03`). Real-time discussion threads for each
-                sermon connect in Sprint 5 alongside public chat rooms.
-              </p>
-              <Link to="/community" className="inline-block text-xs font-semibold text-accent underline">
-                Visit Community Rooms
-              </Link>
+            <section className="space-y-3 rounded-xl border border-border bg-surface p-4 text-sm">
+              <div className="space-y-0.5">
+                <h3 className="font-semibold text-primary">App-Native Discussion</h3>
+                <p className="text-[11px] text-secondary">
+                  Distraction-free thread scoped to this sermon (external YouTube comments stay hidden).
+                </p>
+              </div>
+
+              <div className="max-h-72 space-y-2 overflow-y-auto pr-0.5">
+                {comments.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-secondary">
+                    No reflections posted yet — share a takeaway below!
+                  </p>
+                ) : (
+                  comments.map((msg) => (
+                    <article key={msg.id} className="rounded-lg border border-border bg-canvas p-2.5 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-primary">{msg.author_display}</span>
+                        {msg.is_mine && (
+                          <button
+                            type="button"
+                            aria-label="Delete comment"
+                            onClick={async () => {
+                              await deleteRoomMessage(threadRoomId, msg.id, authUser?.id);
+                              setComments((prev) => prev.filter((c) => c.id !== msg.id));
+                            }}
+                            className="text-danger"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                      <p className="whitespace-pre-wrap text-primary">{msg.body}</p>
+                    </article>
+                  ))
+                )}
+              </div>
+
+              {commentError && <p className="text-xs text-danger">{commentError}</p>}
+
+              <form onSubmit={handlePostComment} className="flex gap-2">
+                <input
+                  type="text"
+                  value={commentInput}
+                  onChange={(e) => setCommentInput(e.target.value)}
+                  placeholder="Share a reflection on this sermon…"
+                  className="flex-1 rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-primary"
+                />
+                <button
+                  type="submit"
+                  aria-label="Post reflection"
+                  className="inline-flex items-center justify-center rounded-lg bg-accent px-3 py-2 text-white"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                </button>
+              </form>
             </section>
           )}
         </div>

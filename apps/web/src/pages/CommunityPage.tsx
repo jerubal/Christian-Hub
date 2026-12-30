@@ -70,6 +70,8 @@ export function CommunityPage() {
   const [isSampleData, setIsSampleData] = useState(false);
   const [activeRoomId, setActiveRoomId] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessagePublic[]>([]);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [body, setBody] = useState('');
@@ -140,11 +142,25 @@ export function CommunityPage() {
 
   const refreshMessages = useCallback(async (roomId: string) => {
     if (!roomId) return;
-    const rows = await loadRoomMessages(roomId);
+    const rows = await loadRoomMessages(roomId, 30);
     setMessages(rows);
+    setHasOlder(rows.length === 30);
     markRoomRead(roomId);
     setUnreadByRoom((prev) => ({ ...prev, [roomId]: 0 }));
   }, []);
+
+  const handleLoadOlder = async () => {
+    const oldest = messages[0]?.created_at;
+    if (!activeRoomId || !oldest || loadingOlder) return;
+    setLoadingOlder(true);
+    const older = await loadRoomMessages(activeRoomId, 30, oldest);
+    setMessages((prev) => {
+      const seen = new Set(prev.map((m) => m.id));
+      return [...older.filter((m) => !seen.has(m.id)), ...prev];
+    });
+    setHasOlder(older.length === 30);
+    setLoadingOlder(false);
+  };
 
   useEffect(() => {
     if (!activeRoomId) return;
@@ -530,6 +546,18 @@ export function CommunityPage() {
             )}
 
             <div className="max-h-[420px] min-h-[260px] space-y-3 overflow-y-auto p-4">
+              {hasOlder && (
+                <div className="text-center">
+                  <button
+                    type="button"
+                    disabled={loadingOlder}
+                    onClick={() => void handleLoadOlder()}
+                    className="rounded-full border border-border bg-canvas px-3 py-1 text-[11px] font-medium text-accent hover:border-accent disabled:opacity-50"
+                  >
+                    {loadingOlder ? 'Loading…' : 'Load Older Messages'}
+                  </button>
+                </div>
+              )}
               {messages.length === 0 ? (
                 <p className="py-10 text-center text-xs text-secondary">
                   No messages yet. Start the fellowship conversation below!

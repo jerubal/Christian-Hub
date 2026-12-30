@@ -93,6 +93,77 @@ export async function isPlatformBiometricAvailable(): Promise<boolean> {
   }
 }
 
+const WEBAUTHN_CRED_KEY = 'chub-webauthn-cred-id';
+
+export function hasBiometricPasskey(): boolean {
+  try {
+    return Boolean(localStorage.getItem(WEBAUTHN_CRED_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export async function registerBiometricPasskey(userLabel = 'Member'): Promise<{ error: string | null }> {
+  try {
+    if (!window.PublicKeyCredential || !navigator.credentials?.create) {
+      return { error: 'Biometric passkeys are not supported in this browser.' };
+    }
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const userId = crypto.getRandomValues(new Uint8Array(16));
+    const cred = (await navigator.credentials.create({
+      publicKey: {
+        challenge,
+        rp: { name: 'Christian Society Hub' },
+        user: { id: userId, name: userLabel, displayName: userLabel },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },   // ES256
+          { type: 'public-key', alg: -257 }, // RS256
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          userVerification: 'required',
+        },
+        timeout: 60_000,
+      },
+    })) as PublicKeyCredential | null;
+
+    if (!cred) return { error: 'Biometric setup was cancelled.' };
+    localStorage.setItem(WEBAUTHN_CRED_KEY, bytesToBase64(new Uint8Array(cred.rawId)));
+    return { error: null };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : 'Unable to enable biometric lock.' };
+  }
+}
+
+export async function verifyBiometricPasskey(): Promise<boolean> {
+  try {
+    const rawIdB64 = localStorage.getItem(WEBAUTHN_CRED_KEY);
+    if (!rawIdB64 || !navigator.credentials?.get) return false;
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge,
+        allowCredentials: [{ type: 'public-key', id: base64ToBytes(rawIdB64) }],
+        userVerification: 'required',
+        timeout: 60_000,
+      },
+    });
+    return Boolean(assertion);
+  } catch {
+    return false;
+  }
+}
+
+export async function encryptBinaryBlob(dek: CryptoKey, data: ArrayBuffer): Promise<{ iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer }> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, dek, data);
+  return { iv, ciphertext };
+}
+
+export async function decryptBinaryBlob(dek: CryptoKey, iv: Uint8Array<ArrayBuffer>, ciphertext: ArrayBuffer): Promise<ArrayBuffer> {
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv }, dek, ciphertext);
+}
+
 // ----------------------------------------------------------------------------
 // 2. True Client-Side Passphrase E2EE Vault (FR-NOT-06, ADR-0005)
 // Uses Web Crypto PBKDF2-SHA256 (310,000 iterations, OWASP baseline) to wrap a

@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ChapaAdapter, StripeAdapter } from '../providers.js';
-import { MAX_SIGNED_PDF_TTL_SEC, presignR2GetUrl } from '../r2-signer.js';
+import { MAX_SIGNED_PDF_TTL_SEC, presignR2GetUrl, presignR2PutUrl } from '../r2-signer.js';
 import {
   handlePaymentWebhook,
   issuePaidBookReadSession,
@@ -28,6 +28,13 @@ describe('R2 SigV4 signer', () => {
     expect(() => presignR2GetUrl(R2_CFG, 'public/free.pdf')).toThrow();
     expect(() => presignR2GetUrl(R2_CFG, 'private/../secrets.env')).toThrow();
     expect(() => presignR2GetUrl(R2_CFG, 'private/books-paid/a.pdf', 3600)).toThrow();
+
+    const putSigned = presignR2PutUrl(R2_CFG, 'quarantine/pdf/test.pdf', 'application/pdf', 600, fixed);
+    expect(putSigned.object_key).toBe('quarantine/pdf/test.pdf');
+    expect(putSigned.ttl_sec).toBe(600);
+    expect(putSigned.url).toContain('X-Amz-SignedHeaders=content-type%3Bhost');
+    expect(() => presignR2PutUrl(R2_CFG, 'public/bypass.pdf', 'application/pdf')).toThrow();
+    expect(() => presignR2PutUrl(R2_CFG, 'quarantine/pdf/evil.exe', 'application/x-msdownload')).toThrow();
   });
 });
 

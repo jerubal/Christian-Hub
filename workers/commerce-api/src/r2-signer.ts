@@ -106,3 +106,92 @@ export function presignR2GetUrl(
     ttl_sec: expiresInSec,
   };
 }
+
+const ALLOWED_QUARANTINE_MIMES = new Set([
+  'application/pdf',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/aac',
+  'audio/x-m4a',
+  'audio/ogg',
+]);
+
+/**
+ * Generates an AWS SigV4 presigned PUT URL strictly confined to `quarantine/`
+ * so admin uploads always undergo validation & malware scanning prior to publish (FR-ADM-03).
+ */
+export function presignR2PutUrl(
+  config: R2SignerConfig,
+  objectKey: string,
+  contentType: string,
+  expiresInSec = 600,
+  now = new Date()
+): { url: string; object_key: string; expires_at: string; ttl_sec: number } {
+  const normalizedKey = objectKey.replace(/^\/+/, '');
+  if (
+    !normalizedKey.startsWith('quarantine/') ||
+    normalizedKey.includes('..') ||
+    normalizedKey.includes('\\')
+  ) {
+    throw new Error(`Refusing to presign PUT outside quarantine/ prefix: ${objectKey}`);
+  }
+  const mime = contentType.trim().toLowerCase();
+  if (!ALLOWED_QUARANTINE_MIMES.has(mime)) {
+    throw new Error(`Unsupported upload MIME type: ${contentType}`);
+  }
+  if (!Number.isInteger(expiresInSec) || expiresInSec < 1 || expiresInSec > 600) {
+    throw new Error('Quarantine upload TTL must be an integer between 1 and 600 seconds');
+  }
+
+  const host = `${config.accountId}.r2.cloudflarestorage.com`;
+  const region = 'auto';
+  const service = 's3';
+  const { amzDate, dateStamp } = formatAmzDates(now);
+  const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+  const encodedPath = `/${encodeRfc3986(config.bucket)}/${normalizedKey
+    .split('/')
+    .map(encodeRfc3986)
+    .join('/')}`;
+
+  const queryParams: Array<[string, string]> = [
+    ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+    ['X-Amz-Credential', `${config.accessKeyId}/${credentialScope}`],
+    ['X-Amz-Date', amzDate],
+    ['X-Amz-Expires', String(expiresInSec)],
+    ['X-Amz-SignedHeaders', 'content-type;host'],
+  ];
+
+  queryParams.sort(([a], [b]) => a.localeCompare(b));
+  const canonicalQuery = queryParams
+    .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
+    .join('&');
+
+  const canonicalRequest = [
+    'PUT',
+    encodedPath,
+    canonicalQuery,
+    `content-type:${mime}\nhost:${host}\n`,
+    'content-type;host',
+    'UNSIGNED-PAYLOAD',
+  ].join('\n');
+
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join('\n');
+
+  const kDate = hmac(`AWS4${config.secretAccessKey}`, dateStamp);
+  const kRegion = hmac(kDate, region);
+  const kService = hmac(kRegion, service);
+  const kSigning = hmac(kService, 'aws4_request');
+  const signature = createHmac('sha256', kSigning).update(stringToSign, 'utf8').digest('hex');
+
+  return {
+    url: `https://${host}${encodedPath}?${canonicalQuery}&X-Amz-Signature=${signature}`,
+    object_key: normalizedKey,
+    expires_at: new Date(now.getTime() + expiresInSec * 1000).toISOString(),
+    ttl_sec: expiresInSec,
+  };
+}

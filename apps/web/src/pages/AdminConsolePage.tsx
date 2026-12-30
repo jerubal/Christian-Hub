@@ -32,6 +32,24 @@ interface AuditRow {
   created_at: string;
 }
 
+interface ReportContextMessage {
+  message_id: string;
+  author_display: string;
+  is_anonymous: boolean;
+  is_flagged: boolean;
+  body: string;
+  created_at: string;
+}
+
+interface CatalogDraftRow {
+  id: string;
+  kind: 'audio_track' | 'playlist' | 'reading_plan' | 'book';
+  title: string;
+  license_type: LicenseType;
+  attribution: string;
+  is_published: boolean;
+}
+
 export function AdminConsolePage() {
   const { role, authUser } = useAuth();
   const isAdmin = role === 'admin';
@@ -42,9 +60,13 @@ export function AdminConsolePage() {
 
   // Reports state (FR-ADM-04)
   const [reports, setReports] = useState<LocalReportRecord[]>([]);
+  const [contextByReport, setContextByReport] = useState<Record<string, ReportContextMessage[]>>({});
+  const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
   const [muteDurationHours, setMuteDurationHours] = useState<number>(24);
   const [revealReason, setRevealReason] = useState('');
   const [revealedResult, setRevealedResult] = useState<string | null>(null);
+  const [catalogRows, setCatalogRows] = useState<CatalogDraftRow[]>([]);
+  const [catalogKind, setCatalogKind] = useState<CatalogDraftRow['kind']>('audio_track');
 
   // YouTube channels state (FR-ADM-01)
   const [channels, setChannels] = useState<ChannelRow[]>([]);
@@ -120,11 +142,13 @@ export function AdminConsolePage() {
 
   const resolveReport = async (reportId: string, status: 'resolved' | 'dismissed') => {
     setError(null);
+    const noteText = (resolutionNotes[reportId] ?? '').trim();
     if (supabase && /^[0-9a-f-]{36}$/i.test(reportId)) {
       const { error: err } = await supabase
         .from('message_reports')
         .update({
           status,
+          resolution_note: noteText || null,
           resolved_by: authUser?.id ?? null,
           resolved_at: new Date().toISOString(),
         })
@@ -138,8 +162,36 @@ export function AdminConsolePage() {
       saveLocalReports(updated);
       setReports(updated);
     }
-    setNotice(`Report marked ${status}.`);
+    setNotice(`Report marked ${status}${noteText ? ' with appeal/resolution note' : ''}.`);
     void loadReports();
+  };
+
+  const loadReportContext = async (reportId: string) => {
+    setError(null);
+    if (!supabase || !/^[0-9a-f-]{36}$/i.test(reportId)) {
+      const rep = reports.find((r) => r.id === reportId);
+      setContextByReport((prev) => ({
+        ...prev,
+        [reportId]: rep
+          ? [
+              {
+                message_id: rep.message_id,
+                author_display: rep.is_anonymous ? 'Anonymous' : 'Member (Preview)',
+                is_anonymous: rep.is_anonymous,
+                is_flagged: true,
+                body: rep.body_preview,
+                created_at: rep.created_at,
+              },
+            ]
+          : [],
+      }));
+      return;
+    }
+    const { data, error: err } = await supabase.rpc('get_report_context', {
+      p_report_id: reportId,
+    });
+    if (err) setError(err.message);
+    else setContextByReport((prev) => ({ ...prev, [reportId]: (data ?? []) as ReportContextMessage[] }));
   };
 
   const issueOpaqueSanction = async (messageId: string, type: 'mute' | 'ban') => {
@@ -330,7 +382,40 @@ export function AdminConsolePage() {
                   </div>
                   <p className="text-sm text-primary">{rep.body_preview}</p>
                   {rep.notes && <p className="text-secondary">Reporter note: {rep.notes}</p>}
+                  <input
+                    type="text"
+                    value={resolutionNotes[rep.id] ?? ''}
+                    onChange={(e) =>
+                      setResolutionNotes((prev) => ({ ...prev, [rep.id]: e.target.value }))
+                    }
+                    placeholder="Resolution / appeal note (optional)"
+                    className="w-full rounded border border-border bg-surface px-2.5 py-1 text-xs"
+                  />
+                  {contextByReport[rep.id] && (
+                    <div className="space-y-1 rounded border border-border bg-surface p-2">
+                      <p className="text-[10px] font-semibold uppercase text-secondary">
+                        Context (±3 messages, masked per OD-05)
+                      </p>
+                      {contextByReport[rep.id]!.map((ctx) => (
+                        <p
+                          key={ctx.message_id}
+                          className={`rounded px-2 py-1 text-[11px] ${
+                            ctx.is_flagged ? 'bg-danger/10 font-medium text-danger' : 'text-secondary'
+                          }`}
+                        >
+                          <strong>{ctx.author_display}:</strong> {ctx.body}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void loadReportContext(rep.id)}
+                      className="rounded border border-accent/40 px-2.5 py-1 font-medium text-accent"
+                    >
+                      View ±3 Context
+                    </button>
                     <button
                       type="button"
                       onClick={() => void issueOpaqueSanction(rep.message_id, 'mute')}
@@ -453,8 +538,9 @@ export function AdminConsolePage() {
         </section>
       )}
 
-      {/* CATALOG & RIGHTS VALIDATION (FR-ADM-02, 03) */}
+      {/* CATALOG & RIGHTS VALIDATION + CRUD (FR-ADM-02, 03) */}
       {tab === 'catalog' && isAdmin && (
+        <div className="space-y-4">
         <form
           onSubmit={handleValidateUpload}
           className="space-y-3 rounded-xl border border-border bg-surface p-4"
@@ -544,6 +630,88 @@ export function AdminConsolePage() {
             Validate Ingestion Metadata
           </button>
         </form>
+
+        <section className="space-y-3 rounded-xl border border-border bg-surface p-4 text-xs">
+          <h3 className="text-sm font-semibold">Curated Catalog Entry CRUD (`FR-ADM-02`)</h3>
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={catalogKind}
+              onChange={(e) => setCatalogKind(e.target.value as CatalogDraftRow['kind'])}
+              className="rounded-lg border border-border bg-canvas px-3 py-1.5"
+            >
+              <option value="audio_track">Audio Track</option>
+              <option value="playlist">Curated Playlist</option>
+              <option value="reading_plan">Reading Plan</option>
+              <option value="book">Library Book</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                if (!mediaTitle.trim() || !licenseType || attribution.trim().length < 3) {
+                  setError('Fill Title, Rights/License, and Attribution above before staging a catalog entry.');
+                  return;
+                }
+                setError(null);
+                setCatalogRows((prev) => [
+                  {
+                    id: crypto.randomUUID(),
+                    kind: catalogKind,
+                    title: mediaTitle.trim(),
+                    license_type: licenseType,
+                    attribution: attribution.trim(),
+                    is_published: false,
+                  },
+                  ...prev,
+                ]);
+                setNotice(`Staged draft ${catalogKind.replace('_', ' ')} "${mediaTitle.trim()}" with license ${licenseType}.`);
+              }}
+              className="rounded-lg border border-accent px-3 py-1.5 font-semibold text-accent"
+            >
+              + Stage Draft Entry
+            </button>
+          </div>
+          {catalogRows.length === 0 ? (
+            <p className="text-secondary">
+              No staged catalog drafts in this session. Connect Supabase as Admin for live table writes.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {catalogRows.map((row) => (
+                <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-canvas px-3 py-2">
+                  <div>
+                    <p className="font-semibold">{row.title}</p>
+                    <p className="text-secondary">
+                      {row.kind} · {row.license_type} · {row.attribution}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCatalogRows((prev) =>
+                          prev.map((r) => (r.id === row.id ? { ...r, is_published: !r.is_published } : r))
+                        )
+                      }
+                      className={`rounded px-2 py-1 font-semibold ${
+                        row.is_published ? 'bg-answered text-white' : 'border border-border'
+                      }`}
+                    >
+                      {row.is_published ? 'Published' : 'Publish'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCatalogRows((prev) => prev.filter((r) => r.id !== row.id))}
+                      className="text-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+        </div>
       )}
 
       {/* AUDIT LOGS (FR-ADM-05) */}

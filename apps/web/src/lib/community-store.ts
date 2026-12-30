@@ -318,20 +318,28 @@ export async function revokeGroupInvite(inviteId: string): Promise<void> {
  */
 export async function loadRoomMessages(
   roomId: string,
-  limit = 50
+  limit = 50,
+  beforeIso?: string
 ): Promise<ChatMessagePublic[]> {
   if (supabase && /^[0-9a-f-]{36}$/i.test(roomId)) {
-    const { data, error } = await supabase
+    let query = supabase
       .from('chat_messages_public')
       .select('*')
       .eq('room_id', roomId)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(limit);
+    if (beforeIso) {
+      query = query.lt('created_at', beforeIso);
+    }
+    const { data, error } = await query;
     if (!error && data) {
-      return data as ChatMessagePublic[];
+      return (data as ChatMessagePublic[]).reverse();
     }
   }
-  return readLocalMsgs()[roomId] ?? [];
+  const all = (readLocalMsgs()[roomId] ?? []).filter((m) =>
+    beforeIso ? m.created_at < beforeIso : true
+  );
+  return all.slice(-limit);
 }
 
 export async function postRoomMessage(input: {

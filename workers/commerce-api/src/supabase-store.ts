@@ -55,6 +55,18 @@ export class SupabaseCommerceStore implements CommerceStore {
     return { id: data.id, email: data.email ?? '' };
   }
 
+  async getUserRole(userId: string): Promise<string> {
+    const url = new URL(`${this.baseUrl}/rest/v1/users`);
+    url.searchParams.set('select', 'role');
+    url.searchParams.set('id', `eq.${userId}`);
+    url.searchParams.set('limit', '1');
+
+    const res = await fetch(url, { headers: this.serviceHeaders() });
+    if (!res.ok) return 'member';
+    const rows = (await res.json()) as Array<{ role?: string }>;
+    return rows[0]?.role ?? 'member';
+  }
+
   async hasActiveEntitlement(userId: string, bookId: string): Promise<boolean> {
     const url = new URL(`${this.baseUrl}/rest/v1/entitlements`);
     url.searchParams.set('select', 'id');

@@ -17,6 +17,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "sync:youtube:dry": "npm --workspace=@christian-hub/youtube-sync run dry-run",
-    "bible:build": "node scripts/build-bible-bundles.mjs"
+    "housekeeping:dry": "npm --workspace=@christian-hub/housekeeping run dry-run",
+    "bible:build": "node scripts/build-bible-bundles.mjs",
+    "bible:seed:dry": "node scripts/seed-bible-postgres.mjs --dry-run"
   }
 }

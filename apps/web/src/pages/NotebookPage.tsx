@@ -145,6 +145,41 @@ export function NotebookPage() {
   const [pinLocked, setPinLocked] = useState(() => hasLocalPinLock());
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [e2eeKey, setE2eeKey] = useState<CryptoKey | null>(null);
+  const [decryptedBodyMap, setDecryptedBodyMap] = useState<Map<string, string>>(new Map());
+
+  // Transparently decrypt encrypted notes in volatile memory for client-side search only
+  useEffect(() => {
+    if (!e2eeKey) {
+      setDecryptedBodyMap(new Map());
+      return;
+    }
+    let cancelled = false;
+    const encryptedNotes = notes.filter((n) => n.is_encrypted);
+    if (encryptedNotes.length === 0) return;
+
+    void Promise.all(
+      encryptedNotes.map(async (n) => {
+        try {
+          const parsed = JSON.parse(n.content_text) as EncryptedNoteBlob;
+          const plain = await decryptNoteBlob(e2eeKey, parsed);
+          return [n.id, plain] as const;
+        } catch {
+          return null;
+        }
+      })
+    ).then((entries) => {
+      if (cancelled) return;
+      const map = new Map<string, string>();
+      for (const e of entries) {
+        if (e) map.set(e[0], e[1]);
+      }
+      setDecryptedBodyMap(map);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [e2eeKey, notes]);
 
   const incomingRef = useMemo(() => parseIncomingRef(searchParams), [searchParams]);
   const noteParamId = searchParams.get('note');
@@ -241,14 +276,19 @@ export function NotebookPage() {
 
   const filteredNotes = useMemo(
     () =>
-      filterNotes(notes, refsByNote, {
-        template: templateFilter,
-        prayerStatus: prayerFilter,
-        query,
-        fromDate: fromDate || undefined,
-        toDate: toDate || undefined,
-      }),
-    [notes, refsByNote, templateFilter, prayerFilter, query, fromDate, toDate]
+      filterNotes(
+        notes,
+        refsByNote,
+        {
+          template: templateFilter,
+          prayerStatus: prayerFilter,
+          query,
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
+        },
+        decryptedBodyMap
+      ),
+    [notes, refsByNote, templateFilter, prayerFilter, query, fromDate, toDate, decryptedBodyMap]
   );
 
   const handleCreateNote = async (template: NoteTemplate, withIncoming = false) => {

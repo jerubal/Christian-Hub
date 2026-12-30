@@ -13,6 +13,7 @@ import {
   type AudioTrackSummary,
   type SleepTimerOption,
 } from '@christian-hub/shared';
+import { localDb } from '../lib/db';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 
@@ -107,6 +108,7 @@ export function MediaFocusProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ytControllerRef = useRef<YouTubeController | null>(null);
   const lastRemoteSaveRef = useRef<number>(0);
+  const objectUrlRef = useRef<string | null>(null);
 
   const currentTrack = queue[currentIndex] ?? null;
 
@@ -160,22 +162,57 @@ export function MediaFocusProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const revokeCurrentObjectUrl = useCallback(() => {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+  }, []);
+
   const loadTrackAudio = useCallback((track: AudioTrackSummary, startAtSec: number) => {
     const clamped = clampPlaybackPosition(startAtSec, track.duration_sec);
     setPositionSec(clamped);
     const el = audioRef.current;
-    if (el && track.stream_url) {
-      el.src = track.stream_url;
-      el.currentTime = clamped;
-      el.playbackRate = rateRef.current;
-      void el.play().catch(() => {
-        // Autoplay restriction or demo URL
-      });
-    } else if (el) {
-      el.pause();
-      el.removeAttribute('src');
-    }
-  }, []);
+    if (!el) return;
+
+    revokeCurrentObjectUrl();
+
+    // Check IndexedDB offline audio Blob first (FR-AUD-06), then fall back to stream_url
+    void (async () => {
+      try {
+        const offline = await localDb.audio_offline.get(track.id);
+        if (trackRef.current?.id !== track.id) return;
+        if (offline?.blob) {
+          const objUrl = URL.createObjectURL(offline.blob);
+          objectUrlRef.current = objUrl;
+          el.src = objUrl;
+          el.currentTime = clamped;
+          el.playbackRate = rateRef.current;
+          void el.play().catch(() => {});
+          return;
+        }
+      } catch {
+        // Proceed to network stream fallback
+      }
+
+      if (trackRef.current?.id !== track.id) return;
+      if (track.stream_url) {
+        el.src = track.stream_url;
+        el.currentTime = clamped;
+        el.playbackRate = rateRef.current;
+        void el.play().catch(() => {
+          // Autoplay restriction or demo URL
+        });
+      } else {
+        el.pause();
+        el.removeAttribute('src');
+      }
+    })();
+  }, [revokeCurrentObjectUrl]);
+
+  useEffect(() => {
+    return () => revokeCurrentObjectUrl();
+  }, [revokeCurrentObjectUrl]);
 
   const playQueue = useCallback(
     (tracks: AudioTrackSummary[], startIndex = 0, startAtSec?: number) => {

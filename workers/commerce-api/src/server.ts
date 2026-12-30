@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import {
   createChapaCheckoutSession,
@@ -5,7 +6,7 @@ import {
   type CheckoutCreateResult,
 } from './checkout.js';
 import { ChapaAdapter, StripeAdapter, type PaymentProviderName } from './providers.js';
-import type { R2SignerConfig } from './r2-signer.js';
+import { presignR2PutUrl, type R2SignerConfig } from './r2-signer.js';
 import {
   handlePaymentWebhook,
   issuePaidBookReadSession,
@@ -21,6 +22,7 @@ const MAX_BODY_BYTES = 1 * 1024 * 1024; // 1 MiB guard against oversized webhook
 
 export interface HttpCommerceStore extends CommerceStore {
   verifyBearerToken(authHeader: string | undefined): Promise<VerifiedAuthUser | null>;
+  getUserRole(userId: string): Promise<string>;
   getOrderForUser(orderId: string, userId: string): Promise<OrderCheckoutDetails | null>;
 }
 
@@ -219,6 +221,63 @@ export function createRequestHandler(deps: ServerDeps) {
           store: deps.store,
         });
         writeJson(res, result.status, result.body, null);
+        return;
+      }
+
+      // 5. Admin R2 quarantine upload presigner (FR-ADM-03)
+      if (method === 'POST' && path === '/api/v1/admin/media/upload-url') {
+        const user = await deps.store.verifyBearerToken(req.headers.authorization);
+        if (!user) {
+          writeJson(res, 401, { error: 'UNAUTHENTICATED' }, corsOrigin);
+          return;
+        }
+        const role = await deps.store.getUserRole(user.id);
+        if (role !== 'admin') {
+          writeJson(res, 403, { error: 'FORBIDDEN' }, corsOrigin);
+          return;
+        }
+        const raw = await readRawBody(req);
+        const payload = JSON.parse(raw || '{}') as {
+          kind?: 'audio' | 'pdf';
+          content_type?: string;
+          size_bytes?: number;
+        };
+        if (
+          (payload.kind !== 'audio' && payload.kind !== 'pdf') ||
+          !payload.content_type ||
+          !Number.isFinite(payload.size_bytes) ||
+          (payload.size_bytes ?? 0) <= 0 ||
+          (payload.size_bytes ?? 0) > 50 * 1024 * 1024
+        ) {
+          writeJson(res, 400, { error: 'INVALID_UPLOAD_METADATA' }, corsOrigin);
+          return;
+        }
+        const objectKey = `quarantine/${payload.kind}/${randomUUID()}`;
+        const signed = presignR2PutUrl(deps.r2Config, objectKey, payload.content_type, 600);
+        writeJson(res, 200, signed, corsOrigin);
+        return;
+      }
+
+      // 6. Current session metadata endpoint (FR-AUTH-02; never exposes bearer token)
+      if (method === 'GET' && path === '/api/v1/me/sessions') {
+        const user = await deps.store.verifyBearerToken(req.headers.authorization);
+        if (!user) {
+          writeJson(res, 401, { error: 'UNAUTHENTICATED' }, corsOrigin);
+          return;
+        }
+        writeJson(
+          res,
+          200,
+          {
+            current: {
+              user_id: user.id,
+              email: user.email,
+              user_agent: String(req.headers['user-agent'] ?? 'unknown').slice(0, 160),
+            },
+            note: 'Global and other-device revocation use Supabase Auth signOut({ scope }).',
+          },
+          corsOrigin
+        );
         return;
       }
 
