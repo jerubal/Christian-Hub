@@ -169,6 +169,33 @@ export async function createCheckoutOrder(input: {
   };
 }
 
+export async function startCheckoutSession(input: {
+  orderId: string;
+  provider: PaymentProviderName;
+}): Promise<{ checkout_url: string | null; error: string | null }> {
+  const apiBase = (import.meta.env.VITE_COMMERCE_API_BASE_URL as string | undefined)?.replace(/\/$/, '');
+  if (!apiBase || !supabase) {
+    return { checkout_url: null, error: null };
+  }
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) return { checkout_url: null, error: 'Sign in required.' };
+
+  const res = await fetch(`${apiBase}/api/v1/orders/${encodeURIComponent(input.orderId)}/checkout`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ provider: input.provider }),
+  });
+  const json = (await res.json()) as { checkout_url?: string; error?: string };
+  if (!res.ok || !json.checkout_url) {
+    return { checkout_url: null, error: json.error ?? `Checkout init failed (${res.status}).` };
+  }
+  return { checkout_url: json.checkout_url, error: null };
+}
+
 export async function requestSignedPaidPdfUrl(bookId: string): Promise<{
   url: string | null;
   expires_at: string | null;

@@ -32,6 +32,7 @@ import {
   loadMyOrders,
   requestSignedPaidPdfUrl,
   saveReadingProgress,
+  startCheckoutSession,
 } from '../lib/library-store';
 
 type TierFilter = 'free' | 'paid' | 'orders' | 'all';
@@ -308,8 +309,19 @@ export function LibraryPage() {
                   userId: authUser?.id,
                 });
                 if (res.error) setCheckoutError(res.error);
-                else {
-                  setCheckoutNotice(res.note);
+                else if (res.order) {
+                  const sessionRes = await startCheckoutSession({
+                    orderId: res.order.id,
+                    provider,
+                  });
+                  if (sessionRes.error) {
+                    setCheckoutError(sessionRes.error);
+                  } else if (sessionRes.checkout_url && sessionRes.checkout_url.startsWith('https://')) {
+                    window.location.assign(sessionRes.checkout_url);
+                    return;
+                  } else {
+                    setCheckoutNotice(res.note);
+                  }
                   await reloadCatalog();
                 }
               }}

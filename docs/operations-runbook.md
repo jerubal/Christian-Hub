@@ -94,3 +94,27 @@
 | **Weekly** | Review open moderation reports & SLA, check failing YouTube embeds (`embed_error_count`), review Sentry top errors |
 | **Monthly** | Dependency/security updates, 30-day YouTube inactive-video prune audit, R2 storage cost check |
 | **Quarterly** | Backup restore drill, RLS/permission audit, key rotation review, roadmap & `OD` reassessment |
+
+---
+
+## 7. Production Deployment Notes
+
+### 7.1 First Admin Bootstrap (Supabase SQL Editor)
+Because `prevent_role_escalation()` blocks role changes unless executed as `service_role` or an existing `admin`, sign up normally first, copy your `auth.users.id`, and run:
+```sql
+begin;
+set local request.jwt.claim.role = 'service_role';
+update public.users set role = 'admin' where id = '<YOUR_USER_UUID>';
+commit;
+```
+
+### 7.2 Commerce API (`workers/commerce-api`)
+- Build: `npm run build --workspace=@christian-hub/commerce-api`
+- Start: `npm run start --workspace=@christian-hub/commerce-api` (listens on `PORT`, default `8787`)
+- Health probe: `GET /health`
+- Ensure `ALLOWED_ORIGINS`, `PUBLIC_WEB_URL`, `API_BASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, R2 signing credentials, and Stripe/Chapa webhook secrets are set in the host vault.
+
+### 7.3 Web PWA Hosting (`apps/web`)
+- Output directory: `apps/web/dist`
+- Cloudflare Pages / Netlify automatically pick up `public/_redirects` and `public/_headers`; Vercel uses `apps/web/vercel.json`.
+- Before going live, tighten the `frame-src` / `connect-src` CSP entries in `_headers` to your exact Supabase and R2 CDN domains (removing generic `https:`).
