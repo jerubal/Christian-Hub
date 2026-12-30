@@ -1,16 +1,578 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ShieldAlert, ShieldCheck, Trash2, UploadCloud } from 'lucide-react';
+import {
+  validateMediaUploadMeta,
+  type LicenseType,
+} from '@christian-hub/shared';
 import { useAuth } from '../context/AuthContext';
+import {
+  listLocalReports,
+  saveLocalReports,
+  type LocalReportRecord,
+} from '../lib/community-store';
+import { supabase } from '../lib/supabase';
+
+type AdminTab = 'reports' | 'youtube' | 'catalog' | 'audit';
+
+interface ChannelRow {
+  id: string;
+  youtube_channel_id: string;
+  name: string;
+  default_category: string;
+  is_active: boolean;
+  sync_error_count: number;
+  last_synced_at: string | null;
+}
+
+interface AuditRow {
+  id: number;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  created_at: string;
+}
 
 export function AdminConsolePage() {
-  const { role } = useAuth();
+  const { role, authUser } = useAuth();
+  const isAdmin = role === 'admin';
+
+  const [tab, setTab] = useState<AdminTab>('reports');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Reports state (FR-ADM-04)
+  const [reports, setReports] = useState<LocalReportRecord[]>([]);
+  const [muteDurationHours, setMuteDurationHours] = useState<number>(24);
+  const [revealReason, setRevealReason] = useState('');
+  const [revealedResult, setRevealedResult] = useState<string | null>(null);
+
+  // YouTube channels state (FR-ADM-01)
+  const [channels, setChannels] = useState<ChannelRow[]>([]);
+  const [newChannelId, setNewChannelId] = useState('');
+  const [newChannelName, setNewChannelName] = useState('');
+  const [newChannelCat, setNewChannelCat] = useState('preaching');
+
+  // Catalog upload validation state (FR-ADM-02, 03)
+  const [mediaKind, setMediaKind] = useState<'audio' | 'pdf'>('pdf');
+  const [mediaTitle, setMediaTitle] = useState('');
+  const [mediaMime, setMediaMime] = useState('application/pdf');
+  const [mediaSizeMb, setMediaSizeMb] = useState('4.5');
+  const [licenseType, setLicenseType] = useState<LicenseType | ''>('');
+  const [attribution, setAttribution] = useState('');
+  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+
+  // Audit log state (FR-ADM-05)
+  const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
+
+  const loadReports = useCallback(async () => {
+    if (supabase) {
+      const { data, error: err } = await supabase
+        .from('message_reports')
+        .select('id, message_id, reason_code, notes, status, created_at')
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (!err && data) {
+        setReports(
+          data.map((r) => ({
+            id: String(r.id),
+            message_id: String(r.message_id),
+            room_id: '',
+            body_preview: 'Flagged message (inspect via safe moderation context)',
+            is_anonymous: true,
+            reason_code: r.reason_code as LocalReportRecord['reason_code'],
+            notes: String(r.notes ?? ''),
+            status: r.status as LocalReportRecord['status'],
+            created_at: String(r.created_at),
+          }))
+        );
+        return;
+      }
+    }
+    setReports(listLocalReports());
+  }, []);
+
+  const loadChannels = useCallback(async () => {
+    if (!supabase || !isAdmin) return;
+    const { data, error: err } = await supabase
+      .from('youtube_channels')
+      .select('id, youtube_channel_id, name, default_category, is_active, sync_error_count, last_synced_at')
+      .order('name', { ascending: true });
+    if (!err && data) setChannels(data as ChannelRow[]);
+  }, [isAdmin]);
+
+  const loadAudit = useCallback(async () => {
+    if (!supabase || !isAdmin) return;
+    const { data, error: err } = await supabase
+      .from('admin_audit_logs')
+      .select('id, action, target_type, target_id, created_at')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (!err && data) setAuditLogs(data as AuditRow[]);
+  }, [isAdmin]);
+
+  useEffect(() => {
+    void loadReports();
+    if (isAdmin) {
+      void loadChannels();
+      void loadAudit();
+    }
+  }, [isAdmin, loadReports, loadChannels, loadAudit]);
+
+  const resolveReport = async (reportId: string, status: 'resolved' | 'dismissed') => {
+    setError(null);
+    if (supabase && /^[0-9a-f-]{36}$/i.test(reportId)) {
+      const { error: err } = await supabase
+        .from('message_reports')
+        .update({
+          status,
+          resolved_by: authUser?.id ?? null,
+          resolved_at: new Date().toISOString(),
+        })
+        .eq('id', reportId);
+      if (err) {
+        setError(err.message);
+        return;
+      }
+    } else {
+      const updated = reports.map((r) => (r.id === reportId ? { ...r, status } : r));
+      saveLocalReports(updated);
+      setReports(updated);
+    }
+    setNotice(`Report marked ${status}.`);
+    void loadReports();
+  };
+
+  const issueOpaqueSanction = async (messageId: string, type: 'mute' | 'ban') => {
+    setError(null);
+    setNotice(null);
+    if (!supabase || !/^[0-9a-f-]{36}$/i.test(messageId)) {
+      setNotice(`Preview mode: would invoke opaque sanction_message_author RPC (${type}).`);
+      return;
+    }
+    const expiresAt =
+      type === 'mute' ? new Date(Date.now() + muteDurationHours * 3600_000).toISOString() : null;
+    const { error: err } = await supabase.rpc('sanction_message_author', {
+      p_message_id: messageId,
+      p_type: type,
+      p_reason: `Issued from report queue (${type})`,
+      p_expires_at: expiresAt,
+    });
+    if (err) setError(err.message);
+    else setNotice(`Opaque ${type} issued without revealing author identity.`);
+  };
+
+  const handleBreakGlassReveal = async (messageId: string) => {
+    setError(null);
+    setRevealedResult(null);
+    if (!isAdmin) return;
+    if (revealReason.trim().length < 10) {
+      setError('Written justification (min 10 characters) is required for audited break-glass reveal.');
+      return;
+    }
+    if (!supabase || !/^[0-9a-f-]{36}$/i.test(messageId)) {
+      setRevealedResult('Preview mode: break-glass reveal RPC requires live Supabase connection.');
+      return;
+    }
+    const { data, error: err } = await supabase.rpc('reveal_anonymous_author', {
+      p_message_id: messageId,
+      p_reason: revealReason.trim(),
+    });
+    if (err) setError(err.message);
+    else {
+      setRevealedResult(`Audited reveal recorded. Author UUID: ${String(data)}`);
+      setRevealReason('');
+      void loadAudit();
+    }
+  };
+
+  const handleAddChannel = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!supabase || !isAdmin) {
+      setNotice('Connect Supabase as an Admin to add whitelisted YouTube channels.');
+      return;
+    }
+    const { error: err } = await supabase.from('youtube_channels').insert({
+      youtube_channel_id: newChannelId.trim(),
+      name: newChannelName.trim(),
+      default_category: newChannelCat,
+      is_active: true,
+    });
+    if (err) setError(err.message);
+    else {
+      setNewChannelId('');
+      setNewChannelName('');
+      setNotice('Channel added to whitelist for the next scheduled sync.');
+      void loadChannels();
+    }
+  };
+
+  const handleValidateUpload = (e: FormEvent) => {
+    e.preventDefault();
+    setNotice(null);
+    const check = validateMediaUploadMeta({
+      kind: mediaKind,
+      mimeType: mediaMime,
+      sizeBytes: Number(mediaSizeMb) * 1024 * 1024,
+      licenseType,
+      attribution,
+    });
+    setUploadErrors(check.errors);
+    if (check.valid) {
+      setNotice(
+        `Ingestion check passed for "${mediaTitle || 'asset'}" — ready to upload to R2 quarantine/ prefix and scan before publish.`
+      );
+    }
+  };
+
   return (
-    <section className="space-y-4">
-      <h2 className="text-2xl font-bold tracking-tight">Admin &amp; Moderation Console</h2>
-      <p className="text-sm text-secondary">
-        Signed in with elevated role: <strong className="uppercase text-accent">{role}</strong>.
-        Sprint 5 will populate the YouTube whitelist/quota monitor (`FR-ADM-01`), catalog/rights
-        CRUD (`FR-ADM-02..03`), report queue (`FR-ADM-04`), and immutable audit log viewer
-        (`FR-ADM-05`).
-      </p>
-    </section>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Admin &amp; Moderation Console</h2>
+          <p className="text-xs text-secondary">
+            Active role: <strong className="uppercase text-accent">{role}</strong> · Anonymous
+            identities hidden from regular Moderators (`OD-05`).
+          </p>
+        </div>
+      </div>
+
+      <div
+        role="tablist"
+        aria-label="Admin sections"
+        className="flex flex-wrap gap-1 rounded-xl border border-border bg-surface p-1"
+      >
+        {(
+          [
+            ['reports', 'Report Queue', true],
+            ['youtube', 'YouTube Whitelist', isAdmin],
+            ['catalog', 'Catalog & Rights', isAdmin],
+            ['audit', 'Audit Logs', isAdmin],
+          ] as const
+        )
+          .filter(([, , visible]) => visible)
+          .map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={`rounded-lg px-3 py-2 text-xs font-semibold ${
+                tab === id ? 'bg-accent text-white' : 'text-secondary hover:text-primary'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="rounded-lg bg-answered/10 px-3 py-2 text-xs text-answered">
+          {notice}
+        </p>
+      )}
+
+      {/* REPORT QUEUE (FR-ADM-04) */}
+      {tab === 'reports' && (
+        <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+              <ShieldAlert className="h-4 w-4 text-warning" /> Flagged Messages ({reports.length})
+            </h3>
+            <label className="flex items-center gap-2 text-xs text-secondary">
+              Mute duration:
+              <select
+                value={muteDurationHours}
+                onChange={(e) => setMuteDurationHours(Number(e.target.value))}
+                className="rounded border border-border bg-canvas px-2 py-1 text-xs"
+              >
+                <option value={1}>1 hour</option>
+                <option value={24}>24 hours</option>
+                <option value={168}>7 days</option>
+              </select>
+            </label>
+          </div>
+
+          {isAdmin && (
+            <div className="rounded-lg border border-warning/30 bg-warning/5 p-3 space-y-2 text-xs">
+              <p className="font-semibold text-warning">Admin Break-Glass Justification (`OD-05`)</p>
+              <input
+                type="text"
+                value={revealReason}
+                onChange={(e) => setRevealReason(e.target.value)}
+                placeholder="Written justification (min 10 chars, logged permanently to admin_audit_logs)"
+                className="w-full rounded border border-border bg-surface px-3 py-1.5 text-xs"
+              />
+              {revealedResult && <p className="font-medium text-primary">{revealedResult}</p>}
+            </div>
+          )}
+
+          {reports.length === 0 ? (
+            <p className="py-6 text-center text-xs text-secondary">Queue is clear — no flagged messages.</p>
+          ) : (
+            <div className="space-y-2">
+              {reports.map((rep) => (
+                <article
+                  key={rep.id}
+                  className="space-y-2 rounded-lg border border-border bg-canvas p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold uppercase text-warning">{rep.reason_code}</span>
+                    <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-semibold">
+                      {rep.status}
+                    </span>
+                  </div>
+                  <p className="text-sm text-primary">{rep.body_preview}</p>
+                  {rep.notes && <p className="text-secondary">Reporter note: {rep.notes}</p>}
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void issueOpaqueSanction(rep.message_id, 'mute')}
+                      className="rounded border border-warning/50 px-2.5 py-1 font-medium text-warning"
+                    >
+                      Mute Author ({muteDurationHours}h)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void issueOpaqueSanction(rep.message_id, 'ban')}
+                      className="rounded border border-danger/50 px-2.5 py-1 font-medium text-danger"
+                    >
+                      Ban Author
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void resolveReport(rep.id, 'resolved')}
+                      className="rounded bg-answered/15 px-2.5 py-1 font-medium text-answered"
+                    >
+                      Resolve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void resolveReport(rep.id, 'dismissed')}
+                      className="rounded border border-border px-2.5 py-1 font-medium text-secondary"
+                    >
+                      Dismiss
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => void handleBreakGlassReveal(rep.message_id)}
+                        className="rounded bg-danger px-2.5 py-1 font-semibold text-white"
+                      >
+                        Break-Glass Reveal
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* YOUTUBE WHITELIST (FR-ADM-01) */}
+      {tab === 'youtube' && isAdmin && (
+        <section className="space-y-4 rounded-xl border border-border bg-surface p-4">
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold">YouTube Channel Whitelist &amp; Quota</h3>
+            <p className="text-xs text-secondary">
+              Free tier: 10,000 units/day (`search.list` forbidden per `ADR-0003`; 50 channels × 4
+              syncs/day ≈ 240–600 units/day).
+            </p>
+          </div>
+          <form onSubmit={handleAddChannel} className="grid gap-2 sm:grid-cols-4">
+            <input
+              type="text"
+              required
+              value={newChannelId}
+              onChange={(e) => setNewChannelId(e.target.value)}
+              placeholder="UC… channel ID"
+              className="rounded-lg border border-border bg-canvas px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              required
+              value={newChannelName}
+              onChange={(e) => setNewChannelName(e.target.value)}
+              placeholder="Channel name"
+              className="rounded-lg border border-border bg-canvas px-3 py-2 text-xs"
+            />
+            <select
+              value={newChannelCat}
+              onChange={(e) => setNewChannelCat(e.target.value)}
+              className="rounded-lg border border-border bg-canvas px-3 py-2 text-xs"
+            >
+              <option value="preaching">Preaching</option>
+              <option value="worship">Worship</option>
+              <option value="daily_fresh">Daily Fresh</option>
+            </select>
+            <button type="submit" className="rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white">
+              Add Channel
+            </button>
+          </form>
+
+          {channels.length === 0 ? (
+            <p className="text-xs text-secondary">
+              No channels loaded yet. Add channels above once Supabase is connected.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {channels.map((ch) => (
+                <div
+                  key={ch.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-canvas px-3 py-2 text-xs"
+                >
+                  <div>
+                    <p className="font-semibold">{ch.name}</p>
+                    <p className="text-secondary">
+                      {ch.youtube_channel_id} · {ch.default_category} · errors: {ch.sync_error_count}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${ch.name}`}
+                    onClick={async () => {
+                      if (!supabase) return;
+                      await supabase.from('youtube_channels').delete().eq('id', ch.id);
+                      void loadChannels();
+                    }}
+                    className="rounded p-1 text-danger hover:bg-danger/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* CATALOG & RIGHTS VALIDATION (FR-ADM-02, 03) */}
+      {tab === 'catalog' && isAdmin && (
+        <form
+          onSubmit={handleValidateUpload}
+          className="space-y-3 rounded-xl border border-border bg-surface p-4"
+        >
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+            <UploadCloud className="h-4 w-4 text-accent" /> Media Quarantine &amp; Rights Check
+          </h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block space-y-1 text-xs">
+              <span className="text-secondary">Asset Type</span>
+              <select
+                value={mediaKind}
+                onChange={(e) => {
+                  const next = e.target.value as 'audio' | 'pdf';
+                  setMediaKind(next);
+                  setMediaMime(next === 'pdf' ? 'application/pdf' : 'audio/mp4');
+                }}
+                className="w-full rounded-lg border border-border bg-canvas px-3 py-2"
+              >
+                <option value="pdf">PDF Book</option>
+                <option value="audio">Hosted Audio</option>
+              </select>
+            </label>
+            <label className="block space-y-1 text-xs">
+              <span className="text-secondary">Title</span>
+              <input
+                type="text"
+                value={mediaTitle}
+                onChange={(e) => setMediaTitle(e.target.value)}
+                placeholder="Book or sermon title"
+                className="w-full rounded-lg border border-border bg-canvas px-3 py-2"
+              />
+            </label>
+            <label className="block space-y-1 text-xs">
+              <span className="text-secondary">MIME Type</span>
+              <input
+                type="text"
+                value={mediaMime}
+                onChange={(e) => setMediaMime(e.target.value)}
+                className="w-full rounded-lg border border-border bg-canvas px-3 py-2"
+              />
+            </label>
+            <label className="block space-y-1 text-xs">
+              <span className="text-secondary">Size (MiB, max 50)</span>
+              <input
+                type="number"
+                step="0.1"
+                value={mediaSizeMb}
+                onChange={(e) => setMediaSizeMb(e.target.value)}
+                className="w-full rounded-lg border border-border bg-canvas px-3 py-2"
+              />
+            </label>
+            <label className="block space-y-1 text-xs">
+              <span className="text-secondary">Rights / License Status (Required)</span>
+              <select
+                value={licenseType}
+                onChange={(e) => setLicenseType(e.target.value as LicenseType | '')}
+                className="w-full rounded-lg border border-border bg-canvas px-3 py-2"
+              >
+                <option value="">Select license…</option>
+                <option value="public_domain">Public Domain</option>
+                <option value="creative_commons">Creative Commons</option>
+                <option value="publisher_licensed">Publisher Licensed</option>
+              </select>
+            </label>
+            <label className="block space-y-1 text-xs">
+              <span className="text-secondary">Attribution / Permission Source (Required)</span>
+              <input
+                type="text"
+                value={attribution}
+                onChange={(e) => setAttribution(e.target.value)}
+                placeholder="e.g. Public Domain — Project Gutenberg"
+                className="w-full rounded-lg border border-border bg-canvas px-3 py-2"
+              />
+            </label>
+          </div>
+
+          {uploadErrors.length > 0 && (
+            <ul className="list-disc space-y-1 rounded-lg bg-danger/10 py-2 pl-6 pr-3 text-xs text-danger">
+              {uploadErrors.map((msg) => (
+                <li key={msg}>{msg}</li>
+              ))}
+            </ul>
+          )}
+
+          <button type="submit" className="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white">
+            Validate Ingestion Metadata
+          </button>
+        </form>
+      )}
+
+      {/* AUDIT LOGS (FR-ADM-05) */}
+      {tab === 'audit' && isAdmin && (
+        <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+            <ShieldCheck className="h-4 w-4 text-answered" /> Append-Only Audit Log
+          </h3>
+          {auditLogs.length === 0 ? (
+            <p className="text-xs text-secondary">
+              No audit events loaded yet. Actions written by triggers/RPCs appear immutably here.
+            </p>
+          ) : (
+            <div className="space-y-1.5 text-xs">
+              {auditLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-canvas px-3 py-2"
+                >
+                  <span>
+                    <strong>{log.action}</strong> · {log.target_type} ({log.target_id ?? '—'})
+                  </span>
+                  <span className="text-secondary">{new Date(log.created_at).toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
   );
 }

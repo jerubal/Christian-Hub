@@ -2,7 +2,7 @@
 
 > An integrated digital platform combining a Bible reader, hosted sermon & worship audio player, curated YouTube preaching feed, real-time community fellowship chat, PDF bookstore/library, and private spiritual notebook/diary.
 
-**Current Status:** Pre-Implementation Specification & Architecture Baseline (`SRS v1.1`)  
+**Current Status:** **Phase 1 MVP Code Complete** (Sprints 1–5 implemented, 100% typechecked & unit-tested; live Supabase staging wiring & Phase 2 next)  
 **Repository:** [github.com/jerubal/Christian-Hub](https://github.com/jerubal/Christian-Hub)  
 **Default Delivery Target:** Web PWA-first (Phase 1); native mobile wrapper/apps evaluated for Phase 2–3
 

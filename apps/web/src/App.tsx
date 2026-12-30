@@ -6,12 +6,18 @@ import { AuthProvider } from './context/AuthContext';
 import { MediaFocusProvider } from './context/MediaFocusContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { HomePage } from './pages/HomePage';
-import { CommunityPage, LibraryPage, NotFoundPage } from './pages/Pages';
+import { NotFoundPage } from './pages/Pages';
 
 const BiblePage = lazy(() => import('./pages/BiblePage').then((m) => ({ default: m.BiblePage })));
 const MediaPage = lazy(() => import('./pages/MediaPage').then((m) => ({ default: m.MediaPage })));
 const VideoDetailPage = lazy(() =>
   import('./pages/VideoDetailPage').then((m) => ({ default: m.VideoDetailPage }))
+);
+const LibraryPage = lazy(() =>
+  import('./pages/LibraryPage').then((m) => ({ default: m.LibraryPage }))
+);
+const CommunityPage = lazy(() =>
+  import('./pages/CommunityPage').then((m) => ({ default: m.CommunityPage }))
 );
 const NotebookPage = lazy(() =>
   import('./pages/NotebookPage').then((m) => ({ default: m.NotebookPage }))
@@ -70,7 +76,8 @@ export function App() {
                   <Route path="/media" element={<MediaPage />} />
                   <Route path="/audio/:id" element={<MediaPage />} />
                   <Route path="/video/:id" element={<VideoDetailPage />} />
-                  <Route path="/library/*" element={<LibraryPage />} />
+                  <Route path="/library" element={<LibraryPage />} />
+                  <Route path="/library/:bookId" element={<LibraryPage />} />
                   <Route path="/community/*" element={<CommunityPage />} />
                   <Route path="/notebook/*" element={<NotebookPage />} />
                   <Route path="/settings" element={<SettingsPage />} />

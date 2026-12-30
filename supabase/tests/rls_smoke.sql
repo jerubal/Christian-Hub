@@ -5,7 +5,7 @@
 
 begin;
 
-select plan(8);
+select plan(9);
 
 -- 1. Every public table must have RLS enabled
 select is(
@@ -59,6 +59,12 @@ select ok(
 select ok(
   not has_function_privilege('anon', 'public.request_account_deletion()', 'EXECUTE'),
   'anon role cannot execute request_account_deletion'
+);
+
+-- 9. Chat posting RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.post_chat_message(uuid, text, boolean)', 'EXECUTE'),
+  'anon role cannot execute post_chat_message'
 );
 
 select * from finish();

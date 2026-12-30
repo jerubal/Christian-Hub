@@ -283,17 +283,7 @@ export async function loadVideoById(id: string): Promise<YouTubeVideoSummary | n
 export async function reportEmbedFailure(videoId: string): Promise<void> {
   if (!supabase || !/^[0-9a-f-]{36}$/i.test(videoId)) return;
   try {
-    const { data } = await supabase
-      .from('youtube_videos')
-      .select('embed_error_count')
-      .eq('id', videoId)
-      .maybeSingle();
-    if (data) {
-      await supabase
-        .from('youtube_videos')
-        .update({ embed_error_count: Number(data.embed_error_count ?? 0) + 1 })
-        .eq('id', videoId);
-    }
+    await supabase.rpc('report_video_embed_error', { p_video_id: videoId });
   } catch {
     // Non-fatal telemetry failure
   }
