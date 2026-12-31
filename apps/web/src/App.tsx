@@ -33,8 +33,15 @@ const MediaVideosPage = lazy(() =>
 const VideoDetailPage = lazy(() =>
   import('./pages/VideoDetailPage').then((m) => ({ default: m.VideoDetailPage }))
 );
-const LibraryPage = lazy(() =>
-  import('./pages/LibraryPage').then((m) => ({ default: m.LibraryPage }))
+const LibraryCatalogPage = lazy(() =>
+  import('./features/library/routes/LibraryCatalogPage').then((m) => ({
+    default: m.LibraryCatalogPage,
+  }))
+);
+const LibraryBookDetailPage = lazy(() =>
+  import('./features/library/routes/LibraryBookDetailPage').then((m) => ({
+    default: m.LibraryBookDetailPage,
+  }))
 );
 const CommunityPage = lazy(() =>
   import('./pages/CommunityPage').then((m) => ({ default: m.CommunityPage }))
@@ -111,8 +118,9 @@ export function App() {
                   <Route path="/media/videos" element={<MediaVideosPage />} />
                   <Route path="/audio/:id" element={<MediaTrackDetailPage />} />
                   <Route path="/video/:id" element={<VideoDetailPage />} />
-                  <Route path="/library" element={<LibraryPage />} />
-                  <Route path="/library/:bookId" element={<LibraryPage />} />
+                  <Route path="/library" element={<LibraryCatalogPage />} />
+                  <Route path="/library/:bookId" element={<LibraryBookDetailPage />} />
+                  <Route path="/library/:bookId/read" element={<LibraryBookDetailPage forceRead />} />
                   <Route path="/community/*" element={<CommunityPage />} />
                   <Route path="/notebook/*" element={<NotebookPage />} />
                   <Route path="/settings" element={<SettingsPage />} />

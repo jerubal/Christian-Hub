@@ -3,6 +3,7 @@ import type {
   OrderRecord,
   PaymentProviderName,
 } from '@christian-hub/shared';
+import { CLASSIC_BOOKS } from '../features/library/data/classic-books';
 import { localDb } from './db';
 import { decryptBinaryBlob, encryptBinaryBlob } from './privacy-crypto';
 import { supabase } from './supabase';
@@ -137,64 +138,7 @@ export async function removeCachedPdf(bookId: string): Promise<void> {
   await localDb.reading_cache.delete(bookId);
 }
 
-export const SAMPLE_BOOKS: BookSummary[] = [
-  {
-    id: 'classic-pilgrims-progress',
-    title: "The Pilgrim's Progress (Sample Preview)",
-    author: 'John Bunyan (Public Domain)',
-    category: 'Classics',
-    language: 'en',
-    description:
-      'Allegory of the Christian journey from the City of Destruction to the Celestial City.',
-    page_count: 3,
-    has_text_layer: true,
-    is_free: true,
-    price_cents: 0,
-    currency: 'USD',
-    pdf_url: null,
-    sample_pages: [
-      'As I walked through the wilderness of this world, I lighted on a certain place where was a Den, and I laid me down in that place to sleep: and, as I slept, I dreamed a dream.',
-      'I saw a man clothed with rags, standing in a certain place, with his face from his own house, a book in his hand, and a great burden upon his back.',
-      'Then said Evangelist, Keep that light in your eye, and go up directly thereto: so shalt thou see the gate; at which, when thou knockest, it shall be told thee what thou shalt do.',
-    ],
-  },
-  {
-    id: 'classic-confessions',
-    title: 'Confessions (Sample Preview)',
-    author: 'Augustine of Hippo (Public Domain)',
-    category: 'Devotional',
-    language: 'en',
-    description: 'Classic spiritual autobiography of grace, repentance, and prayer.',
-    page_count: 2,
-    has_text_layer: true,
-    is_free: true,
-    price_cents: 0,
-    currency: 'USD',
-    pdf_url: null,
-    sample_pages: [
-      'Great art Thou, O Lord, and greatly to be praised; great is Thy power, and Thy wisdom infinite.',
-      'Thou hast made us for Thyself, and our heart is restless, until it repose in Thee.',
-    ],
-  },
-  {
-    id: 'paid-preview-study-guide',
-    title: 'Walking in Wisdom Study Guide',
-    author: 'Publisher Partner Catalog',
-    category: 'Bible Study',
-    language: 'en',
-    description:
-      'Paid Bookstore edition delivered via 15-minute signed Cloudflare R2 URLs with Chapa/Stripe dual-rail checkout.',
-    page_count: 140,
-    has_text_layer: true,
-    is_free: false,
-    price_cents: 900,
-    currency: 'USD',
-    pdf_url: null,
-    sample_pages: [
-      'Chapter 1 Sample Preview: Wisdom begins with reverent humility before God and attentive reading of Scripture in daily life.',
-    ],
-  },
-];
+export const SAMPLE_BOOKS: BookSummary[] = CLASSIC_BOOKS;
 
 const LOCAL_ORDERS_KEY = 'chub-demo-orders';
 
@@ -380,6 +324,10 @@ function readProgressMap(): Record<string, LocalReadingProgress> {
   } catch {
     return {};
   }
+}
+
+export function getAllReadingProgressMap(): Record<string, LocalReadingProgress> {
+  return readProgressMap();
 }
 
 export function getReadingProgress(bookId: string): LocalReadingProgress {

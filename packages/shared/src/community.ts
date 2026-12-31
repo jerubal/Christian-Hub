@@ -156,4 +156,10 @@ export interface BookSummary {
   currency: string;
   pdf_url: string | null;
   sample_pages?: string[];
+  publish_year?: string | null;
+  cover_url?: string | null;
+  cover_theme?: 'slate' | 'midnight' | 'forest' | 'sepia' | 'burgundy' | 'steel';
+  attribution?: string;
+  featured_quote?: string;
+  featured_scripture?: string;
 }

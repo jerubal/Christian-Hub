@@ -7,6 +7,7 @@ export * from './notebook';
 export * from './community';
 export * from './phase2';
 export * from './commerce';
+export * from './library';
 export * from './rich-text';
 export * from './osis';
 export * from './deep-links';
