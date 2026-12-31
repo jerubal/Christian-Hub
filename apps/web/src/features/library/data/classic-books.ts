@@ -1,4 +1,4 @@
-import type { BookSummary } from '@christian-hub/shared';
+import type { BookCollection, BookSummary } from '@christian-hub/shared';
 
 export interface DailyDevotionalExcerpt {
   id: string;
@@ -12,8 +12,7 @@ export interface DailyDevotionalExcerpt {
 
 /**
  * Curated public-domain Christian classics and publisher-partner preview listings.
- * All existing IDs (`classic-pilgrims-progress`, `classic-confessions`, `paid-preview-study-guide`)
- * are preserved so deep links from Home, Bible, Notebook, and Community stay valid.
+ * Existing book IDs are preserved so deep links from Home, Bible, Notebook, and Community stay valid.
  */
 export const CLASSIC_BOOKS: BookSummary[] = [
   {
@@ -24,7 +23,18 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     language: 'en',
     publish_year: '1678',
     cover_theme: 'midnight',
-    attribution: 'Public Domain',
+    license_type: 'public_domain',
+    attribution: 'Public Domain — Project Gutenberg / CCEL reference text',
+    file_size_bytes: 612_000,
+    topics: ['Pilgrimage', 'Salvation', 'Perseverance'],
+    related_bible_books: ['MAT', 'HEB', 'PSA'],
+    toc: [
+      { title: 'The Wilderness & the Dream', page: 1 },
+      { title: 'The Burden & the Book', page: 2 },
+      { title: 'Evangelist Points to the Gate', page: 3 },
+      { title: 'The Wall Called Salvation', page: 4 },
+      { title: 'The Burden Falls at the Cross', page: 5 },
+    ],
     featured_scripture: 'Matthew 7:13–14',
     featured_quote:
       'Keep that light in your eye, and go up directly thereto: so shalt thou see the gate.',
@@ -33,6 +43,7 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     page_count: 5,
     has_text_layer: true,
     is_free: true,
+    is_published: true,
     price_cents: 0,
     currency: 'USD',
     pdf_url: null,
@@ -52,7 +63,17 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     language: 'en',
     publish_year: '398',
     cover_theme: 'slate',
-    attribution: 'Public Domain',
+    license_type: 'public_domain',
+    attribution: 'Public Domain — Translation in public domain',
+    file_size_bytes: 840_000,
+    topics: ['Grace', 'Prayer', 'Repentance'],
+    related_bible_books: ['PSA', 'ROM', 'JHN'],
+    toc: [
+      { title: 'Book I · Praise to the Infinite Lord', page: 1 },
+      { title: 'Book I · Our Restless Heart', page: 2 },
+      { title: 'Book X · Late Have I Loved Thee', page: 3 },
+      { title: 'Book X · Called into Peace', page: 4 },
+    ],
     featured_scripture: 'Psalm 145:3',
     featured_quote:
       'Thou hast made us for Thyself, and our heart is restless, until it repose in Thee.',
@@ -61,6 +82,7 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     page_count: 4,
     has_text_layer: true,
     is_free: true,
+    is_published: true,
     price_cents: 0,
     currency: 'USD',
     pdf_url: null,
@@ -79,15 +101,25 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     language: 'en',
     publish_year: '1418',
     cover_theme: 'forest',
+    license_type: 'public_domain',
     attribution: 'Public Domain',
+    file_size_bytes: 510_000,
+    topics: ['Humility', 'Silence', 'Discipleship'],
+    related_bible_books: ['JHN', 'MAT', 'PHP'],
+    toc: [
+      { title: 'Following the Light of Christ', page: 1 },
+      { title: 'Humility Over Speculation', page: 2 },
+      { title: 'Silence and Scripture', page: 3 },
+      { title: 'Inward Steadfastness', page: 4 },
+    ],
     featured_scripture: 'John 8:12',
-    featured_quote:
-      'He who follows Me walks not in darkness, says the Lord.',
+    featured_quote: 'He who follows Me walks not in darkness, says the Lord.',
     description:
       'Quiet, searching meditations on humility, Scripture, inner stillness, and steadfast devotion to the pattern of Christ’s life.',
     page_count: 4,
     has_text_layer: true,
     is_free: true,
+    is_published: true,
     price_cents: 0,
     currency: 'USD',
     pdf_url: null,
@@ -106,15 +138,24 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     language: 'en',
     publish_year: '1692',
     cover_theme: 'sepia',
+    license_type: 'public_domain',
     attribution: 'Public Domain',
+    file_size_bytes: 185_000,
+    topics: ['Prayer', 'Peace', 'Daily Work'],
+    related_bible_books: ['1TH', 'PSA', 'COL'],
+    toc: [
+      { title: 'Constant Pleasure in God’s Company', page: 1 },
+      { title: 'Prayer Amid the Kitchen', page: 2 },
+      { title: 'Little Things Offered in Love', page: 3 },
+    ],
     featured_scripture: '1 Thessalonians 5:17',
-    featured_quote:
-      'The time of business does not with me differ from the time of prayer.',
+    featured_quote: 'The time of business does not with me differ from the time of prayer.',
     description:
       'Letters and gentle conversations showing how ordinary work, washing dishes, and quiet errands become unbroken fellowship with God.',
     page_count: 3,
     has_text_layer: true,
     is_free: true,
+    is_published: true,
     price_cents: 0,
     currency: 'USD',
     pdf_url: null,
@@ -132,7 +173,16 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     language: 'en',
     publish_year: '1908',
     cover_theme: 'steel',
+    license_type: 'public_domain',
     attribution: 'Public Domain',
+    file_size_bytes: 492_000,
+    topics: ['Joy', 'Wonder', 'Apologetics'],
+    related_bible_books: ['PSA', 'GEN', 'JHN'],
+    toc: [
+      { title: 'Discovering Home', page: 1 },
+      { title: 'The Ethics of Elfland', page: 2 },
+      { title: 'The Gigantic Secret of Joy', page: 3 },
+    ],
     featured_scripture: 'Psalm 19:1',
     featured_quote:
       'Because children have abounding vitality, they want things repeated and unchanged.',
@@ -141,6 +191,7 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     page_count: 3,
     has_text_layer: true,
     is_free: true,
+    is_published: true,
     price_cents: 0,
     currency: 'USD',
     pdf_url: null,
@@ -158,15 +209,24 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     language: 'en',
     publish_year: '1666',
     cover_theme: 'burgundy',
+    license_type: 'public_domain',
     attribution: 'Public Domain',
+    file_size_bytes: 430_000,
+    topics: ['Grace', 'Testimony', 'Comfort'],
+    related_bible_books: ['ROM', '2CO', 'HEB'],
+    toc: [
+      { title: 'Early Years & Awakening', page: 1 },
+      { title: 'My Grace Is Sufficient', page: 2 },
+      { title: 'Held Fast Through Dark Nights', page: 3 },
+    ],
     featured_scripture: 'Romans 5:20',
-    featured_quote:
-      'Where sin abounded, grace did much more abound.',
+    featured_quote: 'Where sin abounded, grace did much more abound.',
     description:
       'Bunyan’s candid memoir of wrestling with doubt, discovering mercy in Scripture, and enduring imprisonment with steady peace.',
     page_count: 3,
     has_text_layer: true,
     is_free: true,
+    is_published: true,
     price_cents: 0,
     currency: 'USD',
     pdf_url: null,
@@ -177,6 +237,39 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     ],
   },
   {
+    id: 'classic-amharic-psalms-reflection',
+    title: 'የሰላም መዝሙር (Psalms of Peace)',
+    author: 'Public Domain Selection',
+    category: 'Devotional',
+    language: 'am',
+    publish_year: '2026',
+    cover_theme: 'midnight',
+    license_type: 'public_domain',
+    attribution: 'Public Domain — Ethiopic script display sample',
+    file_size_bytes: 120_000,
+    topics: ['Peace', 'Psalms', 'Amharic'],
+    related_bible_books: ['PSA'],
+    toc: [
+      { title: 'መዝሙር 23 · እረኛዬ', page: 1 },
+      { title: 'መዝሙር 121 · ረዳቴ', page: 2 },
+    ],
+    featured_scripture: 'Psalm 23:1',
+    featured_quote: 'እግዚአብሔር እረኛዬ ነው፥ የሚያሳጣኝም የለም።',
+    description:
+      'Short Amharic devotional reflection verifying clean Ge’ez typography, search, and comfortable phone reading.',
+    page_count: 2,
+    has_text_layer: true,
+    is_free: true,
+    is_published: true,
+    price_cents: 0,
+    currency: 'USD',
+    pdf_url: null,
+    sample_pages: [
+      'እግዚአብሔር እረኛዬ ነው፥ የሚያሳጣኝም የለም። በለመለመ መስክ ያሳድረኛል፤ በዕረፍት ውኃ ዘንድ ይመራኛል። ነፍሴን መለሳት።',
+      'ዓይኖቼን ወደ ተራሮች አነሣሁ፤ ረዳቴ ከወዴት ይመጣል? ረዳቴ ሰማይንና ምድርን ከሠራ ከእግዚአብሔር ዘንድ ነው።',
+    ],
+  },
+  {
     id: 'paid-preview-study-guide',
     title: 'Walking in Wisdom Study Guide',
     author: 'Publisher Partner Catalog',
@@ -184,12 +277,20 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     language: 'en',
     publish_year: '2026',
     cover_theme: 'slate',
-    attribution: 'Publisher preview — licensing pending',
+    license_type: 'publisher_licensed',
+    attribution: 'Publisher preview — licensing approval pending',
+    file_size_bytes: 2_450_000,
+    topics: ['Wisdom', 'Bible Study', 'Proverbs'],
+    related_bible_books: ['PRO', 'JAS'],
+    toc: [
+      { title: 'Week 1 · The Beginning of Wisdom', page: 1 },
+    ],
     description:
       'A structured 12-week devotional guide through Proverbs and James designed for quiet mornings or small-group study.',
     page_count: 140,
     has_text_layer: true,
     is_free: false,
+    is_published: true,
     price_cents: 900,
     currency: 'USD',
     pdf_url: null,
@@ -205,18 +306,68 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     language: 'en',
     publish_year: '2026',
     cover_theme: 'midnight',
-    attribution: 'Publisher preview — licensing pending',
+    license_type: 'publisher_licensed',
+    attribution: 'Publisher preview — licensing approval pending',
+    file_size_bytes: 1_820_000,
+    topics: ['Psalms', 'Rest', 'Evening'],
+    related_bible_books: ['PSA'],
+    toc: [
+      { title: 'Evening 1 · Lying Down in Peace', page: 1 },
+    ],
     description:
       'Gentle evening readings pairing selected Psalms with brief prayers for rest, peace, and renewal after long days.',
     page_count: 96,
     has_text_layer: true,
     is_free: false,
+    is_published: true,
     price_cents: 45000,
     currency: 'ETB',
     pdf_url: null,
     sample_pages: [
       'Evening 1 Preview (Psalm 4:8): In peace I will lie down and sleep, for you alone, Lord, make me dwell in safety. Release tomorrow’s burdens into His faithful hands.',
     ],
+  },
+];
+
+export const BUILTIN_COLLECTIONS: BookCollection[] = [
+  {
+    id: 'col-devotional-classics',
+    slug: 'devotional-classics',
+    title: 'Devotional Classics',
+    description: 'Timeless meditations cherished across centuries of Christian devotion.',
+    display_order: 1,
+    book_ids: [
+      'classic-confessions',
+      'classic-imitation-of-christ',
+      'classic-amharic-psalms-reflection',
+    ],
+    is_published: true,
+  },
+  {
+    id: 'col-prayer-stillness',
+    slug: 'prayer-and-stillness',
+    title: 'Prayer & Stillness',
+    description: 'Gentle companions for unhurried morning and evening fellowship.',
+    display_order: 2,
+    book_ids: [
+      'classic-practice-presence',
+      'classic-grace-abounding',
+      'classic-confessions',
+    ],
+    is_published: true,
+  },
+  {
+    id: 'col-stories-foundations',
+    slug: 'stories-and-foundations',
+    title: 'Stories & Foundations',
+    description: 'Allegory, testimony, and clear-eyed joy in historic Christian truth.',
+    display_order: 3,
+    book_ids: [
+      'classic-pilgrims-progress',
+      'classic-orthodoxy',
+      'classic-grace-abounding',
+    ],
+    is_published: true,
   },
 ];
 

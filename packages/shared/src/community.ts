@@ -142,6 +142,11 @@ export function validateMediaUploadMeta(input: {
   return { valid: errors.length === 0, errors };
 }
 
+export interface BookTocEntry {
+  title: string;
+  page: number;
+}
+
 export interface BookSummary {
   id: string;
   title: string;
@@ -160,6 +165,12 @@ export interface BookSummary {
   cover_url?: string | null;
   cover_theme?: 'slate' | 'midnight' | 'forest' | 'sepia' | 'burgundy' | 'steel';
   attribution?: string;
+  license_type?: 'public_domain' | 'creative_commons' | 'publisher_licensed';
+  file_size_bytes?: number | null;
+  toc?: BookTocEntry[];
+  topics?: string[];
+  related_bible_books?: string[];
+  is_published?: boolean;
   featured_quote?: string;
   featured_scripture?: string;
 }

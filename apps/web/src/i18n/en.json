@@ -57,12 +57,25 @@
     "offlineAudio": "Offline Audio"
   },
   "library": {
-    "title": "PDF Bookstore & Library",
+    "title": "Library",
+    "subtitle": "Timeless Christian classics, daily reading, and your personal bookshelf.",
+    "continueReading": "Continue reading",
+    "searchBooks": "Search books",
+    "myShelves": "My shelves",
+    "orders": "Orders",
     "freeClassics": "Free Classics",
     "paidBookstore": "Paid Bookstore",
     "myOrders": "My Orders",
     "canvasReader": "Canvas Reader",
-    "nativeViewer": "Native Viewer"
+    "nativeViewer": "Native Viewer",
+    "wantToRead": "Want to read",
+    "reading": "Reading",
+    "finished": "Finished",
+    "purchased": "Purchased",
+    "highlights": "Highlights",
+    "downloads": "Downloads",
+    "browseBooks": "Browse books",
+    "manageLibrary": "Manage library"
   },
   "community": {
     "title": "Community Fellowship",

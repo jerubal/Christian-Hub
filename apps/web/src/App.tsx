@@ -33,9 +33,29 @@ const MediaVideosPage = lazy(() =>
 const VideoDetailPage = lazy(() =>
   import('./pages/VideoDetailPage').then((m) => ({ default: m.VideoDetailPage }))
 );
-const LibraryCatalogPage = lazy(() =>
-  import('./features/library/routes/LibraryCatalogPage').then((m) => ({
-    default: m.LibraryCatalogPage,
+const LibraryHomePage = lazy(() =>
+  import('./features/library/routes/LibraryHomePage').then((m) => ({
+    default: m.LibraryHomePage,
+  }))
+);
+const LibrarySearchPage = lazy(() =>
+  import('./features/library/routes/LibrarySearchPage').then((m) => ({
+    default: m.LibrarySearchPage,
+  }))
+);
+const LibraryShelvesPage = lazy(() =>
+  import('./features/library/routes/LibraryShelvesPage').then((m) => ({
+    default: m.LibraryShelvesPage,
+  }))
+);
+const LibraryOrdersPage = lazy(() =>
+  import('./features/library/routes/LibraryOrdersPage').then((m) => ({
+    default: m.LibraryOrdersPage,
+  }))
+);
+const LibraryAdminPage = lazy(() =>
+  import('./features/library/routes/LibraryAdminPage').then((m) => ({
+    default: m.LibraryAdminPage,
   }))
 );
 const LibraryBookDetailPage = lazy(() =>
@@ -118,9 +138,20 @@ export function App() {
                   <Route path="/media/videos" element={<MediaVideosPage />} />
                   <Route path="/audio/:id" element={<MediaTrackDetailPage />} />
                   <Route path="/video/:id" element={<VideoDetailPage />} />
-                  <Route path="/library" element={<LibraryCatalogPage />} />
+                  <Route path="/library" element={<LibraryHomePage />} />
+                  <Route path="/library/search" element={<LibrarySearchPage />} />
+                  <Route path="/library/shelves" element={<LibraryShelvesPage />} />
+                  <Route path="/library/orders" element={<LibraryOrdersPage />} />
                   <Route path="/library/:bookId" element={<LibraryBookDetailPage />} />
                   <Route path="/library/:bookId/read" element={<LibraryBookDetailPage forceRead />} />
+                  <Route
+                    path="/admin/library"
+                    element={
+                      <RequireRole allowed={['admin', 'moderator']}>
+                        <LibraryAdminPage />
+                      </RequireRole>
+                    }
+                  />
                   <Route path="/community/*" element={<CommunityPage />} />
                   <Route path="/notebook/*" element={<NotebookPage />} />
                   <Route path="/settings" element={<SettingsPage />} />

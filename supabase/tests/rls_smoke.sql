@@ -5,7 +5,7 @@
 
 begin;
 
-select plan(24);
+select plan(32);
 
 -- 1. Every public table must have RLS enabled
 select is(
@@ -155,6 +155,54 @@ select ok(
 select ok(
   exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'audio_tracks' and column_name = 'search_tsv'),
   'audio_tracks includes generated search_tsv column'
+);
+
+-- 25. books search_tsv column exists (Migration 0009)
+select ok(
+  exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'books' and column_name = 'search_tsv'),
+  'books includes generated search_tsv column'
+);
+
+-- 26. user_library includes shelf_status column (LIB-PER-01)
+select ok(
+  exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'user_library' and column_name = 'shelf_status'),
+  'user_library includes shelf_status column'
+);
+
+-- 27. collections table has RLS enabled
+select ok(
+  exists(select 1 from pg_tables where schemaname = 'public' and tablename = 'collections' and rowsecurity = true),
+  'collections has RLS enabled'
+);
+
+-- 28. book_highlights table has RLS enabled
+select ok(
+  exists(select 1 from pg_tables where schemaname = 'public' and tablename = 'book_highlights' and rowsecurity = true),
+  'book_highlights has RLS enabled'
+);
+
+-- 29. book_reviews table has RLS enabled
+select ok(
+  exists(select 1 from pg_tables where schemaname = 'public' and tablename = 'book_reviews' and rowsecurity = true),
+  'book_reviews has RLS enabled'
+);
+
+-- 30. group_reading table has RLS enabled
+select ok(
+  exists(select 1 from pg_tables where schemaname = 'public' and tablename = 'group_reading' and rowsecurity = true),
+  'group_reading has RLS enabled'
+);
+
+-- 31. Aggregate library stats RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.get_library_aggregate_stats()', 'EXECUTE'),
+  'anon role cannot execute get_library_aggregate_stats'
+);
+
+-- 32. Book admin audit RPC is revoked from anon
+select ok(
+  not has_function_privilege('anon', 'public.log_book_admin_change(uuid, text, jsonb)', 'EXECUTE'),
+  'anon role cannot execute log_book_admin_change'
 );
 
 select * from finish();

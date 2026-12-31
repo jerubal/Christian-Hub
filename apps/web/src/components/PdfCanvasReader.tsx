@@ -57,7 +57,13 @@ export function PdfCanvasReader({
     setLoadingDoc(true);
     setError(null);
     setToc([]);
-    const loadingTask = pdfjsLib.getDocument({ url, withCredentials: false });
+    const loadingTask = pdfjsLib.getDocument({
+      url,
+      withCredentials: false,
+      disableAutoFetch: true,
+      disableStream: false,
+      rangeChunkSize: 65536,
+    });
 
     void loadingTask.promise
       .then(async (pdfDoc) => {

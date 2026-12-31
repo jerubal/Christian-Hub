@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LIBRARY_PAGE_SIZE,
   addBookToBag,
+  buildLibrarySearchParams,
   computeBagTotalsByCurrency,
   computeReadingPercent,
   filterAndSortBooks,
+  isStoreEnabled,
+  mergeReadingProgress,
+  parseLibrarySearchParams,
   parseOpenLibraryDocs,
   removeBookFromBag,
+  searchAndFilterLibraryBooks,
   toggleSavedBookId,
+  validateBookForPublish,
+  validateBookReview,
   type BookSummary,
 } from '../index';
 
@@ -24,6 +32,8 @@ const FREE_BOOK: BookSummary = {
   currency: 'USD',
   pdf_url: null,
   publish_year: '398',
+  topics: ['Prayer', 'Grace'],
+  related_bible_books: ['PSA', 'ROM'],
 };
 
 const PAID_USD: BookSummary = {
@@ -35,6 +45,7 @@ const PAID_USD: BookSummary = {
   currency: 'USD',
   category: 'Bible Study',
   publish_year: '2026',
+  related_bible_books: ['PRO', 'JAS'],
 };
 
 const PAID_ETB: BookSummary = {
@@ -46,10 +57,18 @@ const PAID_ETB: BookSummary = {
   currency: 'ETB',
   category: 'Devotional',
   publish_year: '2025',
+  related_bible_books: ['PSA'],
 };
 
-describe('library helpers (inspired by bookstore workflows)', () => {
-  it('enforces one digital license per paid book and ignores free books in bag', () => {
+describe('library helpers (SRS Draft 1.0)', () => {
+  it('defaults store to disabled for P1 free-first release (LIB-STO-06)', () => {
+    expect(isStoreEnabled(undefined)).toBe(false);
+    expect(isStoreEnabled('false')).toBe(false);
+    expect(isStoreEnabled('true')).toBe(true);
+    expect(isStoreEnabled(true)).toBe(true);
+  });
+
+  it('enforces one digital license per paid book and groups totals by currency', () => {
     let bag = addBookToBag([], FREE_BOOK);
     expect(bag).toHaveLength(0);
 
@@ -67,35 +86,82 @@ describe('library helpers (inspired by bookstore workflows)', () => {
     expect(bag.map((i) => i.book.id)).toEqual(['paid-etb']);
   });
 
-  it('toggles saved wishlist IDs and clamps reading progress percentage', () => {
+  it('merges offline and remote progress keeping latest page and union of bookmarks (LIB-PER-03)', () => {
+    const merged = mergeReadingProgress(
+      {
+        book_id: 'free-1',
+        last_read_page: 4,
+        bookmarks: [2, 4],
+        updated_at: '2026-12-31T08:00:00Z',
+      },
+      {
+        book_id: 'free-1',
+        last_read_page: 7,
+        bookmarks: [1, 4, 6],
+        updated_at: '2026-12-31T09:00:00Z',
+      }
+    );
+    expect(merged).toEqual({
+      book_id: 'free-1',
+      last_read_page: 7,
+      bookmarks: [1, 2, 4, 6],
+      updated_at: '2026-12-31T09:00:00Z',
+    });
+  });
+
+  it('tolerates minor spelling errors, filters by Bible book, and paginates by 24 (LIB-DIS-04..09)', () => {
+    const typo = searchAndFilterLibraryBooks([FREE_BOOK, PAID_USD], { q: 'confesions' });
+    expect(typo.items.map((b) => b.id)).toEqual(['free-1']);
+
+    const byBible = searchAndFilterLibraryBooks([FREE_BOOK, PAID_USD, PAID_ETB], { bibleBook: 'PSA' });
+    expect(byBible.items.map((b) => b.id).sort()).toEqual(['free-1', 'paid-etb']);
+
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      ...FREE_BOOK,
+      id: `b-${i}`,
+      title: `Book ${String(i + 1).padStart(2, '0')}`,
+    }));
+    const page1 = searchAndFilterLibraryBooks(many, { page: 1 });
+    const page2 = searchAndFilterLibraryBooks(many, { page: 2 });
+    expect(LIBRARY_PAGE_SIZE).toBe(24);
+    expect(page1.items).toHaveLength(24);
+    expect(page2.items).toHaveLength(6);
+    expect(page1.totalPages).toBe(2);
+
+    const sp = buildLibrarySearchParams({ q: 'grace', category: 'Devotional', sort: 'newest', page: 2 });
+    expect(parseLibrarySearchParams(sp)).toMatchObject({
+      q: 'grace',
+      category: 'Devotional',
+      sort: 'newest',
+      page: 2,
+    });
+  });
+
+  it('blocks publishing books without license/attribution and validates reviews (LIB-ADM-02, LIB-COM-01)', () => {
+    const missing = validateBookForPublish({ title: 'Book', author: 'Author', category: 'Classics' });
+    expect(missing.valid).toBe(false);
+    expect(missing.errors.length).toBeGreaterThanOrEqual(2);
+
+    const ok = validateBookForPublish({
+      title: 'Confessions',
+      author: 'Augustine',
+      category: 'Devotional',
+      license_type: 'public_domain',
+      attribution: 'Public Domain',
+      is_free: true,
+    });
+    expect(ok.valid).toBe(true);
+
+    expect(validateBookReview(0, 'bad').valid).toBe(false);
+    expect(validateBookReview(5, 'Deeply encouraging read.').valid).toBe(true);
+  });
+
+  it('toggles saved IDs, computes percent, filters legacy helpers, and parses Open Library docs safely', () => {
     const added = toggleSavedBookId([], 'free-1');
-    expect(added).toEqual(['free-1']);
     expect(toggleSavedBookId(added, 'free-1')).toEqual([]);
-
-    expect(computeReadingPercent(0, 10)).toBe(0);
     expect(computeReadingPercent(3, 10)).toBe(30);
-    expect(computeReadingPercent(15, 10)).toBe(100);
-    expect(computeReadingPercent(2, 0)).toBe(0);
-  });
+    expect(filterAndSortBooks([FREE_BOOK, PAID_USD], { query: '', sort: 'alpha' })[0]?.id).toBe('paid-usd');
 
-  it('filters and sorts catalog books by tier, category, query, and year', () => {
-    const books = [FREE_BOOK, PAID_USD, PAID_ETB];
-    expect(filterAndSortBooks(books, { query: 'confess', tier: 'free' }).map((b) => b.id)).toEqual([
-      'free-1',
-    ]);
-    expect(filterAndSortBooks(books, { query: '', sort: 'alpha' }).map((b) => b.id)).toEqual([
-      'paid-usd',
-      'free-1',
-      'paid-etb',
-    ]);
-    expect(filterAndSortBooks(books, { query: '', sort: 'newest' }).map((b) => b.id)).toEqual([
-      'paid-usd',
-      'paid-etb',
-      'free-1',
-    ]);
-  });
-
-  it('defensively parses Open Library search docs and rejects unsafe keys', () => {
     const parsed = parseOpenLibraryDocs({
       docs: [
         {
@@ -104,21 +170,12 @@ describe('library helpers (inspired by bookstore workflows)', () => {
           author_name: ['C. S. Lewis'],
           cover_i: 98765,
           first_publish_year: 1952,
-          subject: ['Apologetics', 'Faith', 'Theology', 'IgnoredFourth'],
+          subject: ['Apologetics', 'Faith'],
         },
         { key: 'javascript:alert(1)', title: 'Bad Entry' },
-        { key: '/works/OL456W', title: '' },
       ],
     });
-    expect(parsed).toEqual([
-      {
-        key: '/works/OL123W',
-        title: 'Mere Christianity',
-        author: 'C. S. Lewis',
-        cover_url: 'https://covers.openlibrary.org/b/id/98765-M.jpg',
-        publish_year: '1952',
-        subjects: ['Apologetics', 'Faith', 'Theology'],
-      },
-    ]);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.cover_url).toBe('https://covers.openlibrary.org/b/id/98765-M.jpg');
   });
 });

@@ -9,13 +9,14 @@ export interface BookItemProps {
   saved: boolean;
   offline: boolean;
   inBag: boolean;
+  storeEnabled: boolean;
   lastReadPage: number;
   onToggleSave: () => void;
   onPrimaryAction: () => void;
 }
 
 /**
- * Portrait 2-column (mobile) / 3-4 column (desktop) bookstore card.
+ * Portrait 2:3 book card (LIB-DIS-03, LIB-STO-06: never shows a Buy CTA when store is disabled).
  */
 export function BookCard({
   book,
@@ -23,12 +24,14 @@ export function BookCard({
   saved,
   offline,
   inBag,
+  storeEnabled,
   lastReadPage,
   onToggleSave,
   onPrimaryAction,
 }: BookItemProps) {
   const accessible = book.is_free || owned;
-  const pct = accessible && lastReadPage > 1 ? computeReadingPercent(lastReadPage, book.page_count) : 0;
+  const pct =
+    accessible && lastReadPage > 1 ? computeReadingPercent(lastReadPage, book.page_count) : 0;
 
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-surface transition-colors hover:border-accent/60">
@@ -43,22 +46,28 @@ export function BookCard({
           />
         </Link>
 
-        {/* Top-left access/price badge */}
+        {/* Access state badge (Free / Owned / Price or Preview when store disabled) */}
         <span
           className={`pointer-events-none absolute left-5 top-5 rounded-full px-2 py-0.5 text-[10px] font-bold shadow ${
             accessible ? 'bg-canvas/90 text-answered' : 'bg-canvas/90 text-warning'
           }`}
         >
-          {book.is_free ? 'Free' : owned ? 'Owned' : formatPrice(book.price_cents, book.currency)}
+          {book.is_free
+            ? 'Free'
+            : owned
+              ? 'Owned'
+              : storeEnabled
+                ? formatPrice(book.price_cents, book.currency)
+                : 'Preview'}
         </span>
 
-        {/* Top-right wishlist heart button (inspired by grace_book_store) */}
+        {/* 44x44 touch target shelf bookmark/heart button */}
         <button
           type="button"
-          aria-label={saved ? `Remove ${book.title} from saved books` : `Save ${book.title} for later`}
+          aria-label={saved ? `Remove ${book.title} from Want to read` : `Add ${book.title} to Want to read`}
           aria-pressed={saved}
           onClick={onToggleSave}
-          className={`absolute right-5 top-5 flex h-9 w-9 items-center justify-center rounded-full bg-canvas/85 backdrop-blur-sm transition-colors hover:bg-canvas ${
+          className={`absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-canvas/85 backdrop-blur-sm transition-colors hover:bg-canvas ${
             saved ? 'text-accent' : 'text-secondary hover:text-primary'
           }`}
         >
@@ -104,23 +113,25 @@ export function BookCard({
           <button
             type="button"
             onClick={onPrimaryAction}
-            className={`inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-opacity hover:opacity-95 ${
+            className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-opacity hover:opacity-95 ${
               accessible
                 ? 'bg-accent text-accent-ink'
-                : inBag
+                : storeEnabled && inBag
                   ? 'border border-accent bg-accent/15 text-accent'
                   : 'bg-elevated text-primary hover:border hover:border-accent'
             }`}
           >
             {accessible ? (
               lastReadPage > 1 ? `Resume p.${lastReadPage}` : 'Read'
+            ) : !storeEnabled ? (
+              'Preview'
             ) : inBag ? (
               <>
                 <Check className="h-3.5 w-3.5" /> In Bag
               </>
             ) : (
               <>
-                <ShoppingBag className="h-3.5 w-3.5" /> Add to Bag
+                <ShoppingBag className="h-3.5 w-3.5" /> Buy
               </>
             )}
           </button>
@@ -131,7 +142,7 @@ export function BookCard({
 }
 
 /**
- * Horizontal list row variant for My Library and compact list browsing.
+ * Horizontal list row variant for Continue Reading and Shelves (monogram cover, 44px targets).
  */
 export function BookListRow({
   book,
@@ -139,12 +150,14 @@ export function BookListRow({
   saved,
   offline,
   inBag,
+  storeEnabled,
   lastReadPage,
   onToggleSave,
   onPrimaryAction,
 }: BookItemProps) {
   const accessible = book.is_free || owned;
-  const pct = accessible && lastReadPage > 1 ? computeReadingPercent(lastReadPage, book.page_count) : 0;
+  const pct =
+    accessible && lastReadPage > 1 ? computeReadingPercent(lastReadPage, book.page_count) : 0;
 
   return (
     <article className="flex items-center gap-3 rounded-2xl border border-border bg-surface p-3 transition-colors hover:border-accent/60">
@@ -161,7 +174,13 @@ export function BookListRow({
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
           <span className={`font-bold ${accessible ? 'text-answered' : 'text-warning'}`}>
-            {book.is_free ? 'Free' : owned ? 'Owned' : formatPrice(book.price_cents, book.currency)}
+            {book.is_free
+              ? 'Free'
+              : owned
+                ? 'Owned'
+                : storeEnabled
+                  ? formatPrice(book.price_cents, book.currency)
+                  : 'Preview'}
           </span>
           <span className="text-secondary">· {book.category}</span>
           {offline && (
@@ -184,7 +203,7 @@ export function BookListRow({
 
         {pct > 0 && (
           <div className="flex items-center gap-2 pt-1">
-            <div className="h-1 w-24 overflow-hidden rounded-full bg-elevated">
+            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-elevated">
               <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
             </div>
             <span className="text-[10px] text-secondary tabular-nums">{pct}%</span>
@@ -195,10 +214,10 @@ export function BookListRow({
       <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
-          aria-label={saved ? `Remove ${book.title} from saved books` : `Save ${book.title} for later`}
+          aria-label={saved ? `Remove ${book.title} from Want to read` : `Add ${book.title} to Want to read`}
           aria-pressed={saved}
           onClick={onToggleSave}
-          className={`flex h-10 w-10 items-center justify-center rounded-full hover:bg-elevated ${
+          className={`flex h-11 w-11 items-center justify-center rounded-full hover:bg-elevated ${
             saved ? 'text-accent' : 'text-secondary hover:text-primary'
           }`}
         >
@@ -207,15 +226,15 @@ export function BookListRow({
         <button
           type="button"
           onClick={onPrimaryAction}
-          className={`min-h-[38px] rounded-full px-3.5 text-xs font-semibold ${
+          className={`min-h-[44px] rounded-full px-4 text-xs font-semibold ${
             accessible
               ? 'bg-accent text-accent-ink'
-              : inBag
+              : storeEnabled && inBag
                 ? 'border border-accent bg-accent/15 text-accent'
                 : 'bg-elevated text-primary'
           }`}
         >
-          {accessible ? (lastReadPage > 1 ? 'Resume' : 'Read') : inBag ? 'In Bag' : 'Add'}
+          {accessible ? (lastReadPage > 1 ? 'Resume' : 'Read') : !storeEnabled ? 'Preview' : inBag ? 'In Bag' : 'Buy'}
         </button>
       </div>
     </article>

@@ -1,72 +1,123 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  Link,
+  Navigate,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom';
 import {
   ArrowLeft,
   BookOpen,
-  Check,
   Download,
-  Heart,
-  Lock,
+  Flag,
+  ListTree,
   NotebookPen,
   Share2,
   ShoppingBag,
+  Star,
+  Trash2,
+  Users,
 } from 'lucide-react';
 import {
   MAX_PRIVATE_NOTE_QUOTE_CHARS,
   canAccessFullBook,
   computeReadingPercent,
+  formatBytes,
   formatPrice,
   truncateExcerpt,
+  validateBookReview,
   type BagItem,
+  type BookReviewRecord,
   type BookSummary,
   type PaymentProviderName,
+  type ShelfStatus,
 } from '@christian-hub/shared';
 import { useAuth } from '../../../context/AuthContext';
 import {
-  cacheFreePdfOffline,
   createCheckoutOrder,
-  getReadingProgress,
   loadActiveEntitlements,
-  loadBookCatalog,
   removeCachedPdf,
   startCheckoutSession,
 } from '../../../lib/library-store';
 import { BagDrawer } from '../components/BagDrawer';
 import { BookCard } from '../components/BookCard';
 import { BookCover } from '../components/BookCover';
-import { LibraryReaderView } from '../components/LibraryReaderView';
+import {
+  LibraryNoAccessState,
+  LibraryOfflineBanner,
+  LibrarySkeleton,
+} from '../components/LibraryStates';
+import { ShelfPickerMenu } from '../components/ShelfPickerMenu';
 import {
   LIBRARY_STATE_CHANGED,
+  STORE_ENABLED,
   addToBookBag,
   clearBookBag,
+  deleteBookReview,
+  downloadFreeBookWithProgress,
   getBagItems,
+  getBookShelfStatus,
+  getLibraryCatalog,
+  getReadingProgress,
   getWishlistIds,
+  listBookReviews,
+  listGroupReadingPlans,
   listOfflineBookIds,
   removeFromBookBag,
+  reportBookReview,
+  saveBookReview,
+  saveGroupReadingPlan,
+  setBookShelfStatus,
   toggleWishlistBook,
 } from '../data/library-repository';
+import { LibraryReaderView } from '../reader/LibraryReaderView';
 
 /**
- * Dedicated Book Detail & Reader page (`/library/:bookId` and `/library/:bookId/read`).
- * Deep links carrying `?page=N` open straight into the reader so Notebook/Bible/Community
- * citations stay one tap away.
+ * Book Detail & Reader routes (`/library/:bookId` and `/library/:bookId/read`).
+ * - Redirects legacy `/library/:bookId?page=42` directly to `/library/:bookId/read?page=42` (SRS §3)
+ * - Strictly ONE main action (Read, Resume, Preview, or Buy when store enabled) (LIB-DET-02)
+ * - Shows file size, license, attribution, TOC, related books, reviews, group reading (LIB-DET-01..05, LIB-COM-01..03)
  */
 export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boolean }) {
   const { bookId } = useParams<{ bookId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { authUser } = useAuth();
+  const { authUser, role } = useAuth();
 
   const [books, setBooks] = useState<BookSummary[]>([]);
   const [entitlements, setEntitlements] = useState<Set<string>>(new Set());
+  const [shelfStatus, setShelfStatusState] = useState<ShelfStatus | null>(() =>
+    bookId ? getBookShelfStatus(bookId) : null
+  );
   const [wishlistIds, setWishlistIds] = useState<string[]>(() => getWishlistIds());
   const [bagItems, setBagItems] = useState<BagItem[]>(() => getBagItems());
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
+  const [reviews, setReviews] = useState<BookReviewRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [sampleOpen, setSampleOpen] = useState(false);
+  const [tocOpen, setTocOpen] = useState(false);
   const [bagOpen, setBagOpen] = useState(false);
   const [provider, setProvider] = useState<PaymentProviderName>('chapa');
+
+  // Offline download progress & cancel (LIB-OFF-02)
+  const [downloadPct, setDownloadPct] = useState<number | null>(null);
+  const dlAbortRef = useRef<AbortController | null>(null);
+
+  // Review form (LIB-COM-01)
+  const [rating, setRating] = useState(5);
+  const [reviewBody, setReviewBody] = useState('');
+  const [reviewError, setReviewError] = useState<string | null>(null);
+
+  // Group reading quick schedule (LIB-COM-03)
+  const [groupPlans, setGroupPlans] = useState(() => (bookId ? listGroupReadingPlans(bookId) : []));
+  const [groupTitle, setGroupTitle] = useState('');
+  const [groupDue, setGroupDue] = useState('');
+
   const [toast, setToast] = useState<string | null>(null);
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  const currentUserId = authUser?.id ?? 'guest-local';
+  const currentUserName = authUser?.email?.split('@')[0] ?? 'Member';
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -76,24 +127,35 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
   const refreshLocal = useCallback(async () => {
     setWishlistIds(getWishlistIds());
     setBagItems(getBagItems());
+    if (bookId) {
+      setShelfStatusState(getBookShelfStatus(bookId));
+      setReviews(listBookReviews(bookId));
+      setGroupPlans(listGroupReadingPlans(bookId));
+    }
     setOfflineIds(await listOfflineBookIds());
-  }, []);
+  }, [bookId]);
 
   useEffect(() => {
     let active = true;
-    void Promise.all([loadBookCatalog(), loadActiveEntitlements(authUser?.id), listOfflineBookIds()]).then(
-      ([catRes, entRes, offSet]) => {
-        if (!active) return;
-        setBooks(catRes.books);
-        setEntitlements(entRes);
-        setOfflineIds(offSet);
-        setLoading(false);
+    void Promise.all([
+      getLibraryCatalog({ includeUnpublished: role === 'admin' || role === 'moderator' }),
+      loadActiveEntitlements(authUser?.id),
+      listOfflineBookIds(),
+    ]).then(([catRes, entRes, offSet]) => {
+      if (!active) return;
+      setBooks(catRes.books);
+      setEntitlements(entRes);
+      setOfflineIds(offSet);
+      if (bookId) {
+        setReviews(listBookReviews(bookId));
+        setGroupPlans(listGroupReadingPlans(bookId));
       }
-    );
+      setLoading(false);
+    });
     return () => {
       active = false;
     };
-  }, [authUser?.id]);
+  }, [authUser?.id, bookId, role]);
 
   useEffect(() => {
     const listener = () => void refreshLocal();
@@ -102,8 +164,8 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
   }, [refreshLocal]);
 
   const book = useMemo(() => books.find((b) => b.id === bookId) ?? null, [books, bookId]);
+
   const hasFullAccess = book ? canAccessFullBook(book.is_free, entitlements, book.id) : false;
-  const openReaderDirectly = forceRead || searchParams.has('page');
 
   const related = useMemo(() => {
     if (!book) return [];
@@ -112,15 +174,16 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
       .slice(0, 4);
   }, [books, book]);
 
+  const myReview = reviews.find((r) => r.user_id === currentUserId) ?? null;
+  const avgRating =
+    reviews.length > 0
+      ? (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1)
+      : null;
+
   const handleBagCheckout = async () => {
     let created = 0;
-    let lastError: string | null = null;
     for (const item of bagItems) {
       const res = await createCheckoutOrder({ book: item.book, provider, userId: authUser?.id });
-      if (res.error) {
-        lastError = res.error;
-        continue;
-      }
       if (res.order) {
         created += 1;
         const session = await startCheckoutSession({ orderId: res.order.id, provider });
@@ -135,64 +198,129 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
       clearBookBag();
       setBagItems([]);
       setBagOpen(false);
-      showToast(`Created ${created} pending order(s). View under Library → Orders.`);
-    } else {
-      showToast(lastError ?? 'Could not create order right now.');
+      navigate('/library/orders');
     }
   };
 
-  if (loading) {
-    return (
-      <div role="status" aria-label="Loading book" className="space-y-4">
-        <div className="h-6 w-32 animate-pulse rounded-lg bg-surface" />
-        <div className="h-72 animate-pulse rounded-3xl border border-border bg-surface" />
-      </div>
-    );
+  // SRS §3 REQUIRED REDIRECT: /library/:bookId?page=42 -> /library/:bookId/read?page=42
+  // Placed after all hooks so React hook order never changes across the redirect.
+  if (!forceRead && bookId && searchParams.has('page')) {
+    const targetPage = encodeURIComponent(searchParams.get('page') ?? '1');
+    return <Navigate to={`/library/${encodeURIComponent(bookId)}/read?page=${targetPage}`} replace />;
   }
+
+  if (loading) return <LibrarySkeleton variant="detail" />;
 
   if (!book) {
     return (
-      <section className="space-y-3 rounded-3xl border border-border bg-surface p-6 text-center">
+      <section className="space-y-3 rounded-3xl border border-border bg-surface p-8 text-center">
         <h2 className="text-xl font-bold text-primary">Book not found</h2>
-        <p className="text-xs text-secondary">This title may have been moved or unpublished.</p>
-        <Link to="/library" className="inline-flex min-h-[40px] items-center rounded-full bg-accent px-5 text-xs font-semibold text-accent-ink">
+        <p className="text-xs text-secondary">This title may have been removed or unpublished.</p>
+        <Link to="/library" className="inline-flex min-h-[44px] items-center rounded-full bg-accent px-5 text-xs font-semibold text-accent-ink">
           Back to Library
         </Link>
       </section>
     );
   }
 
-  // Open Reader directly when visiting `/library/:bookId/read` or `?page=N`
-  if (openReaderDirectly && hasFullAccess) {
+  // Reader route (/library/:bookId/read)
+  if (forceRead) {
+    if (!hasFullAccess) {
+      return (
+        <LibraryNoAccessState
+          title={book.title}
+          reason={
+            STORE_ENABLED
+              ? 'Purchase this edition to read the full book, or read the free sample preview below.'
+              : 'This edition is a preview listing while the bookstore is disabled. You can read the free sample below.'
+          }
+          onPreview={() => navigate(`/library/${encodeURIComponent(book.id)}`)}
+        />
+      );
+    }
     return <LibraryReaderView book={book} onOfflineChanged={() => void refreshLocal()} />;
   }
 
   const prog = getReadingProgress(book.id);
-  const pct = hasFullAccess && prog.last_read_page > 1 ? computeReadingPercent(prog.last_read_page, book.page_count) : 0;
-  const saved = wishlistIds.includes(book.id);
+  const pct =
+    hasFullAccess && prog.last_read_page > 1
+      ? computeReadingPercent(prog.last_read_page, book.page_count)
+      : 0;
   const inBag = bagItems.some((it) => it.book.id === book.id);
-  const isOffline = offlineIds.has(book.id);
+  const isOfflineSaved = offlineIds.has(book.id);
   const sampleText = book.sample_pages?.[0];
+
+  const handleSaveOffline = async () => {
+    if (isOfflineSaved) {
+      await removeCachedPdf(book.id);
+      await refreshLocal();
+      showToast('Removed offline copy');
+      return;
+    }
+    if (!book.pdf_url) {
+      showToast('This edition is already readable as a built-in excerpt offline.');
+      return;
+    }
+    const ctrl = new AbortController();
+    dlAbortRef.current = ctrl;
+    setDownloadPct(0);
+    const res = await downloadFreeBookWithProgress(book, {
+      signal: ctrl.signal,
+      onProgress: (loaded, total) => {
+        setDownloadPct(total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 50);
+      },
+    });
+    dlAbortRef.current = null;
+    setDownloadPct(null);
+    if (res.ok) {
+      await refreshLocal();
+      showToast('Saved for offline reading');
+    } else {
+      showToast(res.error ?? 'Download failed');
+    }
+  };
+
+  const handleReviewSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const check = validateBookReview(rating, reviewBody);
+    if (!check.valid) {
+      setReviewError(check.error);
+      return;
+    }
+    setReviewError(null);
+    saveBookReview({
+      book_id: book.id,
+      user_id: currentUserId,
+      author_display: currentUserName,
+      rating,
+      body: reviewBody,
+    });
+    setReviews(listBookReviews(book.id));
+    showToast(myReview ? 'Updated your review' : 'Review posted');
+  };
 
   return (
     <div className="space-y-7">
+      {isOffline && <LibraryOfflineBanner />}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link to="/library" className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline">
+        <Link to="/library" className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-accent hover:underline">
           <ArrowLeft className="h-3.5 w-3.5" /> Back to Library
         </Link>
-        <button
-          type="button"
-          onClick={() => setBagOpen(true)}
-          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary hover:border-accent"
-        >
-          <ShoppingBag className="h-3.5 w-3.5 text-accent" />
-          Bag ({bagItems.length})
-        </button>
+        {STORE_ENABLED && (
+          <button
+            type="button"
+            onClick={() => setBagOpen(true)}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary hover:border-accent"
+          >
+            <ShoppingBag className="h-4 w-4 text-accent" /> Bag ({bagItems.length})
+          </button>
+        )}
       </div>
 
-      {/* Hero Book Detail Card (inspired by grace_book_store's BookDetailScreen) */}
-      <section className="grid gap-6 rounded-3xl border border-border bg-surface p-5 sm:grid-cols-[200px,1fr] sm:p-7">
-        <div className="mx-auto w-full max-w-[200px]">
+      {/* Hero Detail Layout: Cover left, details right on desktop; stacked on phone (§6.1) */}
+      <section className="grid gap-6 rounded-3xl border border-border bg-surface p-5 sm:grid-cols-[210px,1fr] sm:p-7">
+        <div className="mx-auto w-full max-w-[210px] space-y-3">
           <BookCover
             title={book.title}
             author={book.author}
@@ -201,116 +329,160 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
             theme={book.cover_theme}
             size="lg"
           />
+
+          {/* Strictly ONE main action: Read, Resume, Preview, or Buy (only when store enabled) */}
+          {hasFullAccess ? (
+            <button
+              type="button"
+              onClick={() => navigate(`/library/${encodeURIComponent(book.id)}/read`)}
+              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink shadow-sm"
+            >
+              <BookOpen className="h-4 w-4" />
+              {prog.last_read_page > 1 ? `Resume p.${prog.last_read_page}` : 'Read'}
+            </button>
+          ) : STORE_ENABLED ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (inBag) setBagOpen(true);
+                else {
+                  const res = addToBookBag(book);
+                  setBagItems(res.items);
+                  showToast(`Added "${book.title}" to your bag`);
+                }
+              }}
+              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink shadow-sm"
+            >
+              <ShoppingBag className="h-4 w-4" />
+              {inBag ? 'In Bag · View' : `Buy · ${formatPrice(book.price_cents, book.currency)}`}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSampleOpen(true)}
+              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink shadow-sm"
+            >
+              <BookOpen className="h-4 w-4" /> Preview
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-col justify-between gap-4">
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                className={`rounded-full px-2.5 py-0.5 font-bold ${
                   hasFullAccess ? 'bg-answered/15 text-answered' : 'bg-warning/15 text-warning'
                 }`}
               >
-                {!hasFullAccess && <Lock className="h-3 w-3" />}
-                {book.is_free ? 'Free Classic' : hasFullAccess ? 'Owned' : formatPrice(book.price_cents, book.currency)}
+                {book.is_free
+                  ? 'Free'
+                  : hasFullAccess
+                    ? 'Owned'
+                    : STORE_ENABLED
+                      ? formatPrice(book.price_cents, book.currency)
+                      : 'Preview'}
               </span>
-              <span className="rounded-full bg-elevated px-2.5 py-0.5 text-[11px] font-medium text-secondary">
+              <span className="rounded-full bg-elevated px-2.5 py-0.5 font-medium text-secondary">
                 {book.category}
               </span>
-              {book.publish_year && (
-                <span className="text-[11px] text-secondary tabular-nums">{book.publish_year}</span>
+              <span className="rounded-full bg-elevated px-2.5 py-0.5 font-medium uppercase text-secondary">
+                {book.language === 'am' ? 'አማርኛ' : book.language}
+              </span>
+              {avgRating && (
+                <span className="inline-flex items-center gap-1 font-semibold text-warning tabular-nums">
+                  <Star className="h-3.5 w-3.5 fill-current" /> {avgRating} ({reviews.length})
+                </span>
               )}
             </div>
 
             <h2 className="text-2xl font-bold tracking-tight text-primary sm:text-3xl">
               {book.title}
             </h2>
-            <p className="text-sm text-secondary">
-              {book.author} · {book.page_count} page{book.page_count === 1 ? '' : 's'}
-              {book.attribution ? ` · ${book.attribution}` : ''}
-            </p>
-            <p className="max-w-[65ch] text-sm leading-relaxed text-secondary">{book.description}</p>
-
-            {pct > 0 && (
-              <div className="max-w-sm space-y-1 pt-1">
-                <div className="h-2 w-full overflow-hidden rounded-full bg-elevated">
-                  <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
-                </div>
-                <p className="text-xs text-secondary tabular-nums">
-                  Reading progress: Page {prog.last_read_page} of {book.page_count} ({pct}%)
-                </p>
-              </div>
-            )}
+            <p className="text-sm text-secondary">{book.author}</p>
+            <p className="max-w-[66ch] text-sm leading-relaxed text-secondary">{book.description}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 pt-2">
-            {hasFullAccess ? (
+          {/* Metadata facts (LIB-DET-01: language, page count, file size, license, attribution) */}
+          <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-border bg-canvas p-4 text-xs sm:grid-cols-4">
+            <div>
+              <dt className="text-secondary">Pages</dt>
+              <dd className="mt-0.5 font-semibold text-primary tabular-nums">{book.page_count}</dd>
+            </div>
+            <div>
+              <dt className="text-secondary">File size</dt>
+              <dd className="mt-0.5 font-semibold text-primary tabular-nums">
+                {book.file_size_bytes ? formatBytes(book.file_size_bytes) : 'Included'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-secondary">License</dt>
+              <dd className="mt-0.5 font-semibold text-primary capitalize">
+                {(book.license_type ?? 'public_domain').replace(/_/g, ' ')}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-secondary">Year</dt>
+              <dd className="mt-0.5 font-semibold text-primary tabular-nums">
+                {book.publish_year ?? '—'}
+              </dd>
+            </div>
+            <div className="col-span-2 sm:col-span-4">
+              <dt className="text-secondary">Attribution</dt>
+              <dd className="mt-0.5 font-medium text-primary">
+                {book.attribution ?? 'Public Domain'}
+              </dd>
+            </div>
+          </dl>
+
+          {pct > 0 && (
+            <div className="max-w-sm space-y-1">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-elevated">
+                <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
+              </div>
+              <p className="text-xs text-secondary tabular-nums">
+                Progress: Page {prog.last_read_page} of {book.page_count} ({pct}%)
+              </p>
+            </div>
+          )}
+
+          {/* Secondary actions: Add to shelf, Save offline w/ size + cancel, Share (LIB-DET-03, LIB-OFF-02) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <ShelfPickerMenu
+              status={shelfStatus}
+              onSelect={(next) => {
+                setBookShelfStatus(book.id, next, authUser?.id);
+                setShelfStatusState(next);
+                showToast(next ? `Moved to ${next.replace(/_/g, ' ')}` : 'Removed from shelves');
+              }}
+            />
+
+            {downloadPct !== null ? (
               <button
                 type="button"
-                onClick={() => navigate(`/library/${encodeURIComponent(book.id)}/read`)}
-                className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-accent px-6 text-sm font-semibold text-accent-ink shadow-sm"
+                onClick={() => dlAbortRef.current?.abort()}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-warning px-4 text-xs font-semibold text-warning"
               >
-                <BookOpen className="h-4 w-4" />
-                {prog.last_read_page > 1 ? `Resume Page ${prog.last_read_page}` : 'Read Now'}
+                Cancel download ({downloadPct}%)
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  if (inBag) {
-                    setBagOpen(true);
-                  } else {
-                    const res = addToBookBag(book);
-                    setBagItems(res.items);
-                    showToast(`Added "${book.title}" to your bag`);
-                  }
-                }}
-                className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-accent px-6 text-sm font-semibold text-accent-ink shadow-sm"
-              >
-                {inBag ? <Check className="h-4 w-4" /> : <ShoppingBag className="h-4 w-4" />}
-                {inBag ? 'In Bag · View Bag' : `Add to Bag · ${formatPrice(book.price_cents, book.currency)}`}
-              </button>
+              book.is_free && (
+                <button
+                  type="button"
+                  onClick={() => void handleSaveOffline()}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-elevated px-4 text-xs font-semibold text-primary hover:border-accent"
+                >
+                  <Download className="h-4 w-4 text-accent" />
+                  {isOfflineSaved
+                    ? 'Remove offline'
+                    : `Save offline${book.file_size_bytes ? ` (${formatBytes(book.file_size_bytes)})` : ''}`}
+                </button>
+              )
             )}
 
             <button
               type="button"
-              aria-pressed={saved}
-              onClick={() => {
-                const res = toggleWishlistBook(book.id);
-                setWishlistIds(res.ids);
-                showToast(res.saved ? 'Saved to My Library' : 'Removed from saved books');
-              }}
-              className={`inline-flex min-h-[46px] items-center gap-1.5 rounded-full border px-4 text-xs font-semibold ${
-                saved ? 'border-accent bg-accent/15 text-accent' : 'border-border bg-elevated text-primary'
-              }`}
-            >
-              <Heart className={`h-4 w-4 ${saved ? 'fill-current' : ''}`} />
-              {saved ? 'Saved' : 'Save for Later'}
-            </button>
-
-            {book.is_free && book.pdf_url && (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (isOffline) {
-                    await removeCachedPdf(book.id);
-                    showToast('Removed offline copy');
-                  } else {
-                    const res = await cacheFreePdfOffline(book.id, book.pdf_url!);
-                    showToast(res.ok ? 'Saved for offline reading' : (res.error ?? 'Download failed'));
-                  }
-                  await refreshLocal();
-                }}
-                className="inline-flex min-h-[46px] items-center gap-1.5 rounded-full border border-border bg-elevated px-4 text-xs font-semibold text-primary hover:border-accent"
-              >
-                <Download className="h-4 w-4" />
-                {isOffline ? 'Remove Offline' : 'Save Offline'}
-              </button>
-            )}
-
-            <button
-              type="button"
-              aria-label="Copy book link"
+              aria-label="Share book"
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(window.location.href);
@@ -319,21 +491,15 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
                   showToast('Copy unavailable');
                 }
               }}
-              className="flex h-[46px] w-[46px] items-center justify-center rounded-full border border-border bg-elevated text-primary hover:border-accent"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-elevated px-4 text-xs font-semibold text-primary hover:border-accent"
             >
-              <Share2 className="h-4 w-4" />
+              <Share2 className="h-4 w-4" /> Share
             </button>
           </div>
-
-          {!hasFullAccess && (
-            <p className="text-[11px] text-secondary">
-              Preview listing only — live purchases remain disabled until billing and publisher agreements are approved. Full books unlock only after verified payment confirmation.
-            </p>
-          )}
         </div>
       </section>
 
-      {/* Featured Quote / Scripture callout */}
+      {/* Featured Quote */}
       {book.featured_quote && (
         <section className="space-y-3 rounded-3xl border border-accent/30 bg-accent/5 p-5">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-accent">
@@ -349,26 +515,26 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
               const params = new URLSearchParams({ ref: 'book', id: book.id, page: '1', excerpt });
               navigate(`/notebook?${params.toString()}`);
             }}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-accent/40 px-4 text-xs font-semibold text-accent hover:bg-accent/10"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-accent/40 px-4 text-xs font-semibold text-accent hover:bg-accent/10"
           >
             <NotebookPen className="h-3.5 w-3.5" /> Save Quote to Notebook
           </button>
         </section>
       )}
 
-      {/* Expandable Sample Chapter Preview */}
+      {/* Sample Preview */}
       {sampleText && (
         <section className="space-y-3 rounded-2xl border border-border bg-surface p-5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-primary">
-              {hasFullAccess ? 'Opening Excerpt' : 'Free Sample Preview'}
+              {hasFullAccess ? 'Opening Excerpt' : 'Sample Preview'}
             </h3>
             <button
               type="button"
               onClick={() => setSampleOpen((v) => !v)}
               className="text-xs font-semibold text-accent hover:underline"
             >
-              {sampleOpen ? 'Hide Preview' : 'Read Sample'}
+              {sampleOpen ? 'Hide' : 'Read sample'}
             </button>
           </div>
           {sampleOpen && (
@@ -379,28 +545,194 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
         </section>
       )}
 
-      {/* Bookmarked Pages */}
-      {hasFullAccess && prog.bookmarks.length > 0 && (
-        <section className="space-y-2">
-          <h3 className="text-sm font-bold text-primary">Your Bookmarks</h3>
-          <div className="flex flex-wrap gap-2">
-            {prog.bookmarks.map((p) => (
-              <Link
-                key={p}
-                to={`/library/${encodeURIComponent(book.id)}/read?page=${p}`}
-                className="rounded-full border border-border bg-surface px-4 py-1.5 text-xs font-semibold hover:border-accent"
-              >
-                Page {p}
-              </Link>
-            ))}
-          </div>
+      {/* Table of Contents (LIB-DET-04) */}
+      {book.toc && book.toc.length > 0 && (
+        <section className="space-y-3 rounded-2xl border border-border bg-surface p-5">
+          <button
+            type="button"
+            aria-expanded={tocOpen}
+            onClick={() => setTocOpen((v) => !v)}
+            className="flex w-full items-center justify-between text-left"
+          >
+            <span className="flex items-center gap-2 text-sm font-bold text-primary">
+              <ListTree className="h-4 w-4 text-accent" /> Table of contents ({book.toc.length})
+            </span>
+            <span className="text-xs font-semibold text-accent">{tocOpen ? 'Hide' : 'Show'}</span>
+          </button>
+          {tocOpen && (
+            <div className="space-y-1 pt-2 text-xs">
+              {book.toc.map((entry) => (
+                <Link
+                  key={`${entry.title}-${entry.page}`}
+                  to={hasFullAccess ? `/library/${encodeURIComponent(book.id)}/read?page=${entry.page}` : '#'}
+                  className="flex min-h-[40px] items-center justify-between rounded-xl px-3 hover:bg-elevated"
+                >
+                  <span className="text-primary">{entry.title}</span>
+                  <span className="tabular-nums text-secondary">p.{entry.page}</span>
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
-      {/* Related Books */}
+      {/* Ratings & Reviews (LIB-COM-01, LIB-COM-02) */}
+      <section className="space-y-4 rounded-3xl border border-border bg-surface p-5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold text-primary">Reader reviews ({reviews.length})</h3>
+          {avgRating && (
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-warning">
+              <Star className="h-4 w-4 fill-current" /> {avgRating} / 5
+            </span>
+          )}
+        </div>
+
+        <form onSubmit={handleReviewSubmit} className="space-y-3 rounded-2xl border border-border bg-canvas p-4">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-secondary">Your rating:</span>
+            {[1, 2, 3, 4, 5].map((star) => (
+              <button
+                key={star}
+                type="button"
+                aria-label={`Rate ${star} star${star === 1 ? '' : 's'}`}
+                aria-pressed={rating === star}
+                onClick={() => setRating(star)}
+                className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-elevated"
+              >
+                <Star
+                  className={`h-5 w-5 ${
+                    star <= rating ? 'fill-warning text-warning' : 'text-secondary/50'
+                  }`}
+                />
+              </button>
+            ))}
+          </div>
+          <textarea
+            value={reviewBody}
+            onChange={(e) => setReviewBody(e.target.value)}
+            rows={2}
+            placeholder="Share a brief reflection to help other readers…"
+            className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-primary"
+          />
+          {reviewError && <p role="alert" className="text-xs text-danger">{reviewError}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              className="min-h-[40px] rounded-full bg-accent px-5 text-xs font-semibold text-accent-ink"
+            >
+              {myReview ? 'Update review' : 'Post review'}
+            </button>
+            {myReview && (
+              <button
+                type="button"
+                onClick={() => {
+                  deleteBookReview(book.id, currentUserId);
+                  setReviews(listBookReviews(book.id));
+                  setReviewBody('');
+                  showToast('Review deleted');
+                }}
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-full border border-danger/40 px-4 text-xs font-semibold text-danger"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </button>
+            )}
+          </div>
+        </form>
+
+        {reviews.length === 0 ? (
+          <p className="text-xs text-secondary">No reviews yet. Be the first to share your thoughts.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {reviews.map((rev) => (
+              <article key={rev.id} className="space-y-1.5 rounded-2xl border border-border bg-canvas p-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-primary">{rev.author_display}</span>
+                    <span className="text-warning">{'★'.repeat(rev.rating)}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      reportBookReview(rev, 'Flagged from book detail page');
+                      showToast('Review sent to the moderation queue');
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] text-secondary hover:text-warning"
+                  >
+                    <Flag className="h-3 w-3" /> Report
+                  </button>
+                </div>
+                {rev.body && <p className="leading-relaxed text-secondary">{rev.body}</p>}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Group Reading Schedule (LIB-COM-03) */}
+      <section className="space-y-3 rounded-3xl border border-border bg-surface p-5">
+        <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
+          <Users className="h-4 w-4 text-accent" /> Group reading
+        </h3>
+        {groupPlans.length > 0 && (
+          <div className="space-y-2 text-xs">
+            {groupPlans.map((gp) => (
+              <div key={gp.id} className="rounded-2xl border border-border bg-canvas p-3">
+                <p className="font-semibold text-primary">{gp.title}</p>
+                <p className="text-secondary">
+                  {gp.group_name} · Finish by {gp.target_date}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!groupTitle.trim() || !groupDue) return;
+            const next = saveGroupReadingPlan({
+              id: crypto.randomUUID(),
+              group_id: 'fellowship-group',
+              group_name: 'Reading Group',
+              book_id: book.id,
+              title: groupTitle.trim(),
+              start_date: new Date().toISOString().slice(0, 10),
+              target_date: groupDue,
+              milestones: [{ label: 'Finish book', target_page: book.page_count, due_date: groupDue }],
+            });
+            setGroupPlans(next.filter((p) => p.book_id === book.id));
+            setGroupTitle('');
+            setGroupDue('');
+            showToast('Group reading schedule saved');
+          }}
+          className="grid gap-2 sm:grid-cols-[1fr,160px,auto]"
+        >
+          <input
+            type="text"
+            value={groupTitle}
+            onChange={(e) => setGroupTitle(e.target.value)}
+            placeholder="Start a group read (e.g. Lent reading group)…"
+            className="min-h-[42px] rounded-xl border border-border bg-canvas px-3 text-xs text-primary"
+          />
+          <input
+            type="date"
+            value={groupDue}
+            onChange={(e) => setGroupDue(e.target.value)}
+            aria-label="Target finish date"
+            className="min-h-[42px] rounded-xl border border-border bg-canvas px-3 text-xs text-primary"
+          />
+          <button
+            type="submit"
+            className="min-h-[42px] rounded-full bg-elevated px-4 text-xs font-semibold text-primary hover:border hover:border-accent"
+          >
+            Schedule
+          </button>
+        </form>
+      </section>
+
+      {/* Related Books (LIB-DET-05) */}
       {related.length > 0 && (
         <section className="space-y-3">
-          <h3 className="text-lg font-bold tracking-tight text-primary">More Like This</h3>
+          <h3 className="text-lg font-bold tracking-tight text-primary">Related books</h3>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {related.map((rel) => {
               const relOwned = entitlements.has(rel.id);
@@ -414,15 +746,16 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
                   saved={wishlistIds.includes(rel.id)}
                   offline={offlineIds.has(rel.id)}
                   inBag={relInBag}
+                  storeEnabled={STORE_ENABLED}
                   lastReadPage={getReadingProgress(rel.id).last_read_page}
                   onToggleSave={() => {
                     const res = toggleWishlistBook(rel.id);
                     setWishlistIds(res.ids);
-                    showToast(res.saved ? 'Saved for later' : 'Removed from saved books');
+                    showToast(res.saved ? `Added "${rel.title}" to Want to read` : 'Removed from shelf');
                   }}
                   onPrimaryAction={() => {
                     if (relAccess) navigate(`/library/${encodeURIComponent(rel.id)}/read`);
-                    else if (relInBag) setBagOpen(true);
+                    else if (!STORE_ENABLED || relInBag) navigate(`/library/${encodeURIComponent(rel.id)}`);
                     else {
                       const res = addToBookBag(rel);
                       setBagItems(res.items);
@@ -436,19 +769,21 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
         </section>
       )}
 
-      <BagDrawer
-        open={bagOpen}
-        items={bagItems}
-        provider={provider}
-        onProviderChange={setProvider}
-        onRemove={(id) => setBagItems(removeFromBookBag(id))}
-        onClear={() => {
-          clearBookBag();
-          setBagItems([]);
-        }}
-        onCheckout={handleBagCheckout}
-        onClose={() => setBagOpen(false)}
-      />
+      {STORE_ENABLED && (
+        <BagDrawer
+          open={bagOpen}
+          items={bagItems}
+          provider={provider}
+          onProviderChange={setProvider}
+          onRemove={(id) => setBagItems(removeFromBookBag(id))}
+          onClear={() => {
+            clearBookBag();
+            setBagItems([]);
+          }}
+          onCheckout={handleBagCheckout}
+          onClose={() => setBagOpen(false)}
+        />
+      )}
 
       {toast && (
         <div
