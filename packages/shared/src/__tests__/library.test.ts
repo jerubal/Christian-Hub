@@ -9,7 +9,9 @@ import {
   isStoreEnabled,
   mergeReadingProgress,
   parseLibrarySearchParams,
+  parseOpenLibraryBooks,
   parseOpenLibraryDocs,
+  parseOpenLibraryWorkDetail,
   removeBookFromBag,
   searchAndFilterLibraryBooks,
   toggleSavedBookId,
@@ -177,5 +179,58 @@ describe('library helpers (SRS Draft 1.0)', () => {
     });
     expect(parsed).toHaveLength(1);
     expect(parsed[0]?.cover_url).toBe('https://covers.openlibrary.org/b/id/98765-M.jpg');
+  });
+
+  it('maps Open Library docs and work details into full internal BookSummary metadata', () => {
+    const mapped = parseOpenLibraryBooks(
+      {
+        docs: [
+          {
+            key: '/works/OL456W',
+            title: 'Knowing God',
+            author_name: ['J. I. Packer', 'Guest Editor'],
+            cover_i: 123456,
+            first_publish_year: 1973,
+            number_of_pages_median: 286,
+            edition_count: 14,
+            publisher: ['InterVarsity Press'],
+            isbn: ['9780830816507'],
+            language: ['eng'],
+            ratings_average: 4.52,
+            ratings_count: 89,
+            ebook_access: 'borrowable',
+            ia: ['knowinggod00pack'],
+            subject: ['Theology', 'Christian life'],
+          },
+        ],
+      },
+      'Theology'
+    );
+    expect(mapped).toHaveLength(1);
+    expect(mapped[0]).toMatchObject({
+      id: 'ol-OL456W',
+      title: 'Knowing God',
+      author: 'J. I. Packer, Guest Editor',
+      page_count: 286,
+      edition_count: 14,
+      publisher: 'InterVarsity Press',
+      isbn: '9780830816507',
+      language: 'en',
+      rating_average: 4.52,
+      rating_count: 89,
+      ebook_access: 'borrowable',
+      ia_id: 'knowinggod00pack',
+      source_kind: 'openlibrary',
+    });
+
+    const detail = parseOpenLibraryWorkDetail({
+      description: { type: '/type/text', value: 'A classic guide to knowing God personally.' },
+      subtitle: 'Updated Edition',
+      subjects: ['God', 'Faith'],
+      excerpts: [{ excerpt: 'What matters supremely is the fact that God knows me.' }],
+    });
+    expect(detail.description).toBe('A classic guide to knowing God personally.');
+    expect(detail.subtitle).toBe('Updated Edition');
+    expect(detail.excerpts).toHaveLength(1);
   });
 });

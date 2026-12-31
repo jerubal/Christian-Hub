@@ -401,6 +401,213 @@ export function validateBookForPublish(draft: {
   return { valid: errors.length === 0, errors };
 }
 
+export interface OpenLibraryWorkDetail {
+  description: string | null;
+  subjects: string[];
+  subtitle: string | null;
+  first_publish_date: string | null;
+  excerpts: string[];
+}
+
+const OL_LANG_MAP: Readonly<Record<string, string>> = {
+  eng: 'en',
+  amh: 'am',
+  fra: 'fr',
+  deu: 'de',
+  spa: 'es',
+  lat: 'la',
+  grc: 'el',
+  heb: 'he',
+};
+
+function olThemeForKey(key: string): NonNullable<BookSummary['cover_theme']> {
+  const themes: Array<NonNullable<BookSummary['cover_theme']>> = [
+    'midnight',
+    'slate',
+    'forest',
+    'sepia',
+    'burgundy',
+    'steel',
+  ];
+  let sum = 0;
+  for (let i = 0; i < key.length; i += 1) sum += key.charCodeAt(i);
+  return themes[sum % themes.length] ?? 'slate';
+}
+
+export function extractOpenLibraryWorkId(key: string): string | null {
+  if (!key.startsWith('/works/')) return null;
+  const id = key.slice('/works/'.length).replace(/[^A-Za-z0-9_-]/g, '');
+  return id || null;
+}
+
+/**
+ * Maps an Open Library search document into an internal BookSummary carrying all
+ * available metadata (authors, cover, year, median pages, editions, publisher, ISBN,
+ * ratings, subjects, language, and ebook availability).
+ */
+export function parseOpenLibraryBooks(
+  payload: unknown,
+  fallbackCategory = 'Christian Library'
+): BookSummary[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const docs = (payload as { docs?: unknown }).docs;
+  if (!Array.isArray(docs)) return [];
+
+  const results: BookSummary[] = [];
+  for (const raw of docs) {
+    if (!raw || typeof raw !== 'object') continue;
+    const rec = raw as Record<string, unknown>;
+    const key = typeof rec.key === 'string' ? rec.key : '';
+    const workId = extractOpenLibraryWorkId(key);
+    const title = typeof rec.title === 'string' ? rec.title.trim() : '';
+    if (!workId || !title) continue;
+
+    const allAuthors = Array.isArray(rec.author_name)
+      ? rec.author_name.filter((a): a is string => typeof a === 'string' && a.trim().length > 0)
+      : [];
+    const author = allAuthors.length > 0 ? allAuthors.join(', ') : 'Unknown author';
+
+    const coverId =
+      typeof rec.cover_i === 'number' && Number.isInteger(rec.cover_i) && rec.cover_i > 0
+        ? rec.cover_i
+        : null;
+    const cover_url = coverId ? `https://covers.openlibrary.org/b/id/${coverId}-M.jpg` : null;
+
+    const publish_year =
+      typeof rec.first_publish_year === 'number' && Number.isInteger(rec.first_publish_year)
+        ? String(rec.first_publish_year)
+        : null;
+
+    const page_count =
+      typeof rec.number_of_pages_median === 'number' && rec.number_of_pages_median > 0
+        ? Math.round(rec.number_of_pages_median)
+        : 0;
+
+    const subjects = Array.isArray(rec.subject)
+      ? rec.subject
+          .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+          .slice(0, 12)
+      : [];
+
+    const rawLangs = Array.isArray(rec.language) ? rec.language : [];
+    const firstLang = typeof rawLangs[0] === 'string' ? rawLangs[0].toLowerCase() : 'eng';
+    const language = OL_LANG_MAP[firstLang] ?? (firstLang.length === 2 ? firstLang : 'en');
+
+    const edition_count =
+      typeof rec.edition_count === 'number' && rec.edition_count > 0
+        ? Math.round(rec.edition_count)
+        : null;
+
+    const publishers = Array.isArray(rec.publisher)
+      ? rec.publisher.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+      : [];
+    const isbns = Array.isArray(rec.isbn)
+      ? rec.isbn.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+      : [];
+
+    const rating_average =
+      typeof rec.ratings_average === 'number' &&
+      Number.isFinite(rec.ratings_average) &&
+      rec.ratings_average > 0
+        ? Number(rec.ratings_average.toFixed(2))
+        : null;
+    const rating_count =
+      typeof rec.ratings_count === 'number' && rec.ratings_count > 0
+        ? Math.round(rec.ratings_count)
+        : null;
+
+    const ebook_access = typeof rec.ebook_access === 'string' ? rec.ebook_access : null;
+    const iaList = Array.isArray(rec.ia)
+      ? rec.ia.filter((x): x is string => typeof x === 'string' && /^[A-Za-z0-9._-]+$/.test(x))
+      : [];
+
+    const firstSentenceRaw = Array.isArray(rec.first_sentence)
+      ? rec.first_sentence.find((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      : typeof rec.first_sentence === 'string'
+        ? rec.first_sentence
+        : undefined;
+
+    const summaryParts: string[] = [];
+    if (subjects.length > 0) summaryParts.push(`Topics: ${subjects.slice(0, 4).join(', ')}`);
+    if (edition_count) summaryParts.push(`${edition_count} edition${edition_count === 1 ? '' : 's'}`);
+    if (publishers[0]) summaryParts.push(`Published by ${publishers[0]}`);
+
+    results.push({
+      id: `ol-${workId}`,
+      title,
+      author,
+      all_authors: allAuthors,
+      category: fallbackCategory,
+      language,
+      description: firstSentenceRaw?.trim() || summaryParts.join(' · ') || 'Open Library catalog record.',
+      page_count,
+      has_text_layer: true,
+      is_free: ebook_access === 'public' || Boolean(rec.public_scan_b),
+      is_published: true,
+      price_cents: 0,
+      currency: 'USD',
+      pdf_url: null,
+      publish_year,
+      cover_url,
+      cover_theme: olThemeForKey(workId),
+      license_type: ebook_access === 'public' ? 'public_domain' : undefined,
+      attribution: 'Open Library catalog metadata (openlibrary.org)',
+      topics: subjects,
+      openlibrary_key: key,
+      edition_count,
+      publisher: publishers[0] ?? null,
+      isbn: isbns[0] ?? null,
+      rating_average,
+      rating_count,
+      ebook_access,
+      ia_id: iaList[0] ?? null,
+      source_kind: 'openlibrary',
+    });
+  }
+  return results;
+}
+
+export function parseOpenLibraryWorkDetail(payload: unknown): OpenLibraryWorkDetail {
+  if (!payload || typeof payload !== 'object') {
+    return { description: null, subjects: [], subtitle: null, first_publish_date: null, excerpts: [] };
+  }
+  const rec = payload as Record<string, unknown>;
+  let description: string | null = null;
+  if (typeof rec.description === 'string' && rec.description.trim()) {
+    description = rec.description.trim();
+  } else if (
+    rec.description &&
+    typeof rec.description === 'object' &&
+    typeof (rec.description as { value?: unknown }).value === 'string'
+  ) {
+    description = String((rec.description as { value: string }).value).trim();
+  }
+
+  const subjects = Array.isArray(rec.subjects)
+    ? rec.subjects
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .slice(0, 20)
+    : [];
+
+  const subtitle = typeof rec.subtitle === 'string' && rec.subtitle.trim() ? rec.subtitle.trim() : null;
+  const first_publish_date =
+    typeof rec.first_publish_date === 'string' && rec.first_publish_date.trim()
+      ? rec.first_publish_date.trim()
+      : null;
+
+  const excerpts: string[] = [];
+  if (Array.isArray(rec.excerpts)) {
+    for (const ex of rec.excerpts) {
+      if (ex && typeof ex === 'object' && typeof (ex as { excerpt?: unknown }).excerpt === 'string') {
+        const text = String((ex as { excerpt: string }).excerpt).trim();
+        if (text) excerpts.push(text);
+      }
+    }
+  }
+
+  return { description, subjects, subtitle, first_publish_date, excerpts: excerpts.slice(0, 3) };
+}
+
 export function parseOpenLibraryDocs(payload: unknown): OpenLibraryDiscoveryBook[] {
   if (!payload || typeof payload !== 'object') return [];
   const docs = (payload as { docs?: unknown }).docs;

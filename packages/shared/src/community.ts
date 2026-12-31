@@ -173,4 +173,14 @@ export interface BookSummary {
   is_published?: boolean;
   featured_quote?: string;
   featured_scripture?: string;
+  openlibrary_key?: string | null;
+  edition_count?: number | null;
+  publisher?: string | null;
+  isbn?: string | null;
+  rating_average?: number | null;
+  rating_count?: number | null;
+  ebook_access?: string | null;
+  ia_id?: string | null;
+  all_authors?: string[];
+  source_kind?: 'builtin' | 'supabase' | 'openlibrary';
 }

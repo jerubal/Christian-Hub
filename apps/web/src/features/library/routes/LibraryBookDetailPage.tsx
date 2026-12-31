@@ -64,6 +64,7 @@ import {
   listBookReviews,
   listGroupReadingPlans,
   listOfflineBookIds,
+  loadOpenLibraryWorkMetadata,
   removeFromBookBag,
   reportBookReview,
   saveBookReview,
@@ -94,6 +95,13 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
   const [bagItems, setBagItems] = useState<BagItem[]>(() => getBagItems());
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
   const [reviews, setReviews] = useState<BookReviewRecord[]>([]);
+  const [olDetail, setOlDetail] = useState<{
+    description: string | null;
+    subjects: string[];
+    subtitle: string | null;
+    first_publish_date: string | null;
+    excerpts: string[];
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [sampleOpen, setSampleOpen] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
@@ -149,6 +157,13 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
       if (bookId) {
         setReviews(listBookReviews(bookId));
         setGroupPlans(listGroupReadingPlans(bookId));
+        if (bookId.startsWith('ol-')) {
+          void loadOpenLibraryWorkMetadata(bookId).then((det) => {
+            if (active && det) setOlDetail(det);
+          });
+        } else {
+          setOlDetail(null);
+        }
       }
       setLoading(false);
     });
@@ -169,9 +184,17 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
 
   const related = useMemo(() => {
     if (!book) return [];
-    return books
-      .filter((b) => b.id !== book.id && (b.category === book.category || b.author === book.author))
-      .slice(0, 4);
+    const sameAuthor = books.filter((b) => b.id !== book.id && b.author === book.author);
+    if (sameAuthor.length >= 4) return sameAuthor.slice(0, 4);
+    const topicSet = new Set((book.topics ?? []).map((t) => t.toLowerCase()));
+    const byTopicOrCategory = books.filter((b) => {
+      if (b.id === book.id || b.author === book.author) return false;
+      if (book.source_kind === 'openlibrary') {
+        return (b.topics ?? []).some((t) => topicSet.has(t.toLowerCase()));
+      }
+      return b.category === book.category;
+    });
+    return [...sameAuthor, ...byTopicOrCategory].slice(0, 4);
   }, [books, book]);
 
   const myReview = reviews.find((r) => r.user_id === currentUserId) ?? null;
@@ -325,13 +348,25 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
             title={book.title}
             author={book.author}
             publishYear={book.publish_year}
-            coverUrl={book.cover_url}
+            coverUrl={book.cover_url ? book.cover_url.replace('-M.jpg', '-L.jpg') : null}
             theme={book.cover_theme}
             size="lg"
           />
 
-          {/* Strictly ONE main action: Read, Resume, Preview, or Buy (only when store enabled) */}
-          {hasFullAccess ? (
+          {/* Strictly ONE main action: Read, Resume, Preview, Read on Open Library, or Buy (only when store enabled) */}
+          {book.source_kind === 'openlibrary' ? (
+            book.openlibrary_key ? (
+              <a
+                href={`https://openlibrary.org${book.openlibrary_key}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink shadow-sm"
+              >
+                <BookOpen className="h-4 w-4" />
+                {book.ia_id || book.ebook_access === 'public' ? 'Read on Open Library' : 'View on Open Library'}
+              </a>
+            ) : null
+          ) : hasFullAccess ? (
             <button
               type="button"
               onClick={() => navigate(`/library/${encodeURIComponent(book.id)}/read`)}
@@ -399,34 +434,95 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
             <h2 className="text-2xl font-bold tracking-tight text-primary sm:text-3xl">
               {book.title}
             </h2>
+            {olDetail?.subtitle && (
+              <p className="text-sm font-medium text-primary/80">{olDetail.subtitle}</p>
+            )}
             <p className="text-sm text-secondary">{book.author}</p>
-            <p className="max-w-[66ch] text-sm leading-relaxed text-secondary">{book.description}</p>
+            <p className="max-w-[66ch] text-sm leading-relaxed text-secondary">
+              {olDetail?.description || book.description}
+            </p>
+            {(olDetail?.subjects?.length || book.topics?.length) ? (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {(olDetail?.subjects?.length ? olDetail.subjects : book.topics ?? []).slice(0, 12).map((topic) => (
+                  <Link
+                    key={topic}
+                    to={`/library/search?q=${encodeURIComponent(topic)}`}
+                    className="rounded-full border border-border bg-elevated px-2.5 py-1 text-[11px] font-medium text-secondary hover:border-accent hover:text-primary"
+                  >
+                    {topic}
+                  </Link>
+                ))}
+              </div>
+            ) : null}
           </div>
 
-          {/* Metadata facts (LIB-DET-01: language, page count, file size, license, attribution) */}
+          {/* Complete Metadata (Built-in + Full Open Library fields) */}
           <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-border bg-canvas p-4 text-xs sm:grid-cols-4">
             <div>
               <dt className="text-secondary">Pages</dt>
-              <dd className="mt-0.5 font-semibold text-primary tabular-nums">{book.page_count}</dd>
-            </div>
-            <div>
-              <dt className="text-secondary">File size</dt>
               <dd className="mt-0.5 font-semibold text-primary tabular-nums">
-                {book.file_size_bytes ? formatBytes(book.file_size_bytes) : 'Included'}
+                {book.page_count > 0 ? book.page_count : '—'}
               </dd>
             </div>
             <div>
-              <dt className="text-secondary">License</dt>
-              <dd className="mt-0.5 font-semibold text-primary capitalize">
-                {(book.license_type ?? 'public_domain').replace(/_/g, ' ')}
+              <dt className="text-secondary">
+                {book.source_kind === 'openlibrary' ? 'Editions' : 'File size'}
+              </dt>
+              <dd className="mt-0.5 font-semibold text-primary tabular-nums">
+                {book.source_kind === 'openlibrary'
+                  ? (book.edition_count ?? '—')
+                  : book.file_size_bytes
+                    ? formatBytes(book.file_size_bytes)
+                    : 'Included'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-secondary">
+                {book.source_kind === 'openlibrary' ? 'Publisher' : 'License'}
+              </dt>
+              <dd className="mt-0.5 font-semibold text-primary">
+                {book.source_kind === 'openlibrary'
+                  ? (book.publisher ?? '—')
+                  : (book.license_type ?? 'public_domain').replace(/_/g, ' ')}
               </dd>
             </div>
             <div>
               <dt className="text-secondary">Year</dt>
               <dd className="mt-0.5 font-semibold text-primary tabular-nums">
-                {book.publish_year ?? '—'}
+                {olDetail?.first_publish_date ?? book.publish_year ?? '—'}
               </dd>
             </div>
+            {book.isbn && (
+              <div>
+                <dt className="text-secondary">ISBN</dt>
+                <dd className="mt-0.5 font-semibold text-primary tabular-nums">{book.isbn}</dd>
+              </div>
+            )}
+            {book.rating_average && book.rating_average > 0 ? (
+              <div>
+                <dt className="text-secondary">Open Library Rating</dt>
+                <dd className="mt-0.5 font-semibold text-warning tabular-nums">
+                  {book.rating_average.toFixed(2)} / 5
+                  {book.rating_count && book.rating_count > 0 ? ` (${book.rating_count})` : ''}
+                </dd>
+              </div>
+            ) : null}
+            {book.ebook_access && (
+              <div>
+                <dt className="text-secondary">Edition Access</dt>
+                <dd className="mt-0.5 font-semibold capitalize text-primary">
+                  {book.ebook_access.replace(/_/g, ' ')}
+                </dd>
+              </div>
+            )}
+            {book.openlibrary_key && (
+              <div>
+                <dt className="text-secondary">Catalog ID</dt>
+                <dd className="mt-0.5 truncate font-semibold text-primary">
+                  {book.openlibrary_key.replace('/works/', '')}
+                </dd>
+              </div>
+            )}
             <div className="col-span-2 sm:col-span-4">
               <dt className="text-secondary">Attribution</dt>
               <dd className="mt-0.5 font-medium text-primary">
@@ -466,7 +562,7 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
                 Cancel download ({downloadPct}%)
               </button>
             ) : (
-              book.is_free && (
+              book.is_free && book.source_kind !== 'openlibrary' && (
                 <button
                   type="button"
                   onClick={() => void handleSaveOffline()}
@@ -522,8 +618,8 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
         </section>
       )}
 
-      {/* Sample Preview */}
-      {sampleText && (
+      {/* Sample Preview / Open Library Excerpts */}
+      {(sampleText || (olDetail?.excerpts?.length ?? 0) > 0) && (
         <section className="space-y-3 rounded-2xl border border-border bg-surface p-5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-primary">
@@ -539,7 +635,7 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
           </div>
           {sampleOpen && (
             <p className="max-w-[68ch] font-serif text-sm leading-[1.85] text-primary">
-              {sampleText}
+              {olDetail?.excerpts?.[0] ?? sampleText}
             </p>
           )}
         </section>
@@ -754,7 +850,8 @@ export function LibraryBookDetailPage({ forceRead = false }: { forceRead?: boole
                     showToast(res.saved ? `Added "${rel.title}" to Want to read` : 'Removed from shelf');
                   }}
                   onPrimaryAction={() => {
-                    if (relAccess) navigate(`/library/${encodeURIComponent(rel.id)}/read`);
+                    if (rel.source_kind === 'openlibrary') navigate(`/library/${encodeURIComponent(rel.id)}`);
+                    else if (relAccess) navigate(`/library/${encodeURIComponent(rel.id)}/read`);
                     else if (!STORE_ENABLED || relInBag) navigate(`/library/${encodeURIComponent(rel.id)}`);
                     else {
                       const res = addToBookBag(rel);

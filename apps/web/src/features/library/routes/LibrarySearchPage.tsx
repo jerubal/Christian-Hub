@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Compass, Loader2, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft, Loader2, Search, SlidersHorizontal, X } from 'lucide-react';
 import {
   LIBRARY_PAGE_SIZE,
   buildLibrarySearchParams,
@@ -9,12 +9,10 @@ import {
   searchAndFilterLibraryBooks,
   type BookSummary,
   type LibrarySearchParams,
-  type OpenLibraryDiscoveryBook,
 } from '@christian-hub/shared';
 import { useAuth } from '../../../context/AuthContext';
 import { loadActiveEntitlements } from '../../../lib/library-store';
 import { BookCard } from '../components/BookCard';
-import { BookCover } from '../components/BookCover';
 import {
   LibraryErrorState,
   LibraryNoResults,
@@ -30,7 +28,7 @@ import {
   getReadingProgress,
   getWishlistIds,
   listOfflineBookIds,
-  searchOpenLibraryCatalog,
+  searchOpenLibraryBooks,
   toggleWishlistBook,
 } from '../data/library-repository';
 
@@ -60,10 +58,10 @@ export function LibrarySearchPage() {
 
   // Local input mirrored cleanly to URL query param
   const [queryDraft, setQueryDraft] = useState(parsed.q);
-  const [extOpen, setExtOpen] = useState(false);
-  const [extBooks, setExtBooks] = useState<OpenLibraryDiscoveryBook[]>([]);
-  const [extLoading, setExtLoading] = useState(false);
-  const [extError, setExtError] = useState<string | null>(null);
+  const [olResults, setOlResults] = useState<BookSummary[]>([]);
+  const [olLoading, setOlLoading] = useState(false);
+  const [olError, setOlError] = useState<string | null>(null);
+  const olAbortRef = useRef<AbortController | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
@@ -126,35 +124,51 @@ export function LibrarySearchPage() {
     return () => window.removeEventListener(LIBRARY_STATE_CHANGED, listener);
   }, []);
 
+  // Query Open Library internally alongside built-in catalog on every search or initial browse
+  useEffect(() => {
+    olAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    olAbortRef.current = ctrl;
+    const effectiveQuery = parsed.q.trim() || 'christian devotion prayer';
+    setOlLoading(true);
+    setOlError(null);
+    void searchOpenLibraryBooks(effectiveQuery, {
+      limit: 18,
+      signal: ctrl.signal,
+    }).then((res) => {
+      if (ctrl.signal.aborted) return;
+      setOlResults(res.books);
+      setOlError(res.error);
+      setOlLoading(false);
+    });
+    return () => ctrl.abort();
+  }, [parsed.q]);
+
+  const combinedBooks = useMemo(() => {
+    const map = new Map<string, BookSummary>();
+    for (const b of books) map.set(b.id, b);
+    for (const b of olResults) map.set(b.id, b);
+    return Array.from(map.values());
+  }, [books, olResults]);
+
   const facets = useMemo(() => {
-    const categories = Array.from(new Set(books.map((b) => b.category))).sort();
-    const authors = Array.from(new Set(books.map((b) => b.author))).sort();
-    const languages = Array.from(new Set(books.map((b) => b.language))).sort();
+    const categories = Array.from(new Set(combinedBooks.map((b) => b.category))).sort();
+    const authors = Array.from(new Set(combinedBooks.map((b) => b.author))).sort();
+    const languages = Array.from(new Set(combinedBooks.map((b) => b.language))).sort();
     const bibleBooks = Array.from(
-      new Set(books.flatMap((b) => b.related_bible_books ?? []))
+      new Set(combinedBooks.flatMap((b) => b.related_bible_books ?? []))
     ).sort();
     return { categories, authors, languages, bibleBooks };
-  }, [books]);
+  }, [combinedBooks]);
 
   const result = useMemo(
-    () => searchAndFilterLibraryBooks(books, parsed, entitlements, LIBRARY_PAGE_SIZE),
-    [books, parsed, entitlements]
+    () => searchAndFilterLibraryBooks(combinedBooks, parsed, entitlements, LIBRARY_PAGE_SIZE),
+    [combinedBooks, parsed, entitlements]
   );
 
   const clearAll = () => {
     setQueryDraft('');
     setSearchParams(new URLSearchParams(), { replace: true });
-  };
-
-  const runOpenLibrarySearch = async () => {
-    const q = (parsed.q || 'Christian prayer').trim();
-    setExtOpen(true);
-    setExtLoading(true);
-    setExtError(null);
-    const res = await searchOpenLibraryCatalog(q);
-    setExtBooks(res.books);
-    setExtError(res.error);
-    setExtLoading(false);
   };
 
   const filterControls = (
@@ -342,7 +356,9 @@ export function LibrarySearchPage() {
                         showToast(res.saved ? `Added "${book.title}" to Want to read` : 'Removed from shelf');
                       }}
                       onPrimaryAction={() => {
-                        if (accessible) navigate(`/library/${encodeURIComponent(book.id)}/read`);
+                        if (book.source_kind === 'openlibrary') {
+                          navigate(`/library/${encodeURIComponent(book.id)}`);
+                        } else if (accessible) navigate(`/library/${encodeURIComponent(book.id)}/read`);
                         else if (!STORE_ENABLED || inBag) navigate(`/library/${encodeURIComponent(book.id)}`);
                         else {
                           const res = addToBookBag(book);
@@ -382,60 +398,15 @@ export function LibrarySearchPage() {
             </>
           )}
 
-          {/* Optional External Open Library Discovery (secondary reference) */}
-          <section className="space-y-3 rounded-3xl border border-border bg-surface p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="space-y-0.5">
-                <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
-                  <Compass className="h-4 w-4 text-accent" /> Looking for more reading ideas?
-                </h3>
-                <p className="text-[11px] text-secondary">
-                  Search external metadata on Open Library. In-app reading depends on licensing.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void runOpenLibrarySearch()}
-                className="min-h-[40px] rounded-full border border-border bg-elevated px-4 text-xs font-semibold text-primary hover:border-accent"
-              >
-                {extOpen ? 'Refresh' : 'Search Open Library'}
-              </button>
+          {olLoading && (
+            <div role="status" className="flex items-center gap-2 text-xs text-secondary">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+              Searching Open Library catalog…
             </div>
-
-            {extLoading && (
-              <div role="status" className="flex items-center gap-2 py-4 text-xs text-secondary">
-                <Loader2 className="h-4 w-4 animate-spin text-accent" /> Searching Open Library…
-              </div>
-            )}
-            {!extLoading && extError && (
-              <p role="alert" className="text-xs text-warning">{extError}</p>
-            )}
-            {!extLoading && extOpen && !extError && extBooks.length > 0 && (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {extBooks.slice(0, 8).map((item) => (
-                  <article key={item.key} className="flex flex-col gap-2 rounded-2xl border border-border bg-canvas p-3">
-                    <BookCover
-                      title={item.title}
-                      author={item.author}
-                      publishYear={item.publish_year}
-                      coverUrl={item.cover_url}
-                      theme="steel"
-                    />
-                    <p className="line-clamp-2 text-xs font-bold text-primary">{item.title}</p>
-                    <p className="truncate text-[11px] text-secondary">{item.author}</p>
-                    <a
-                      href={`https://openlibrary.org${item.key}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-auto text-[11px] font-semibold text-accent hover:underline"
-                    >
-                      Open Library →
-                    </a>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
+          )}
+          {!olLoading && olError && (
+            <p role="status" className="text-xs text-secondary">{olError}</p>
+          )}
         </div>
       </div>
 

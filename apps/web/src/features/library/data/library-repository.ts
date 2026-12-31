@@ -2,7 +2,9 @@ import {
   addBookToBag,
   isStoreEnabled,
   mergeReadingProgress,
+  parseOpenLibraryBooks,
   parseOpenLibraryDocs,
+  parseOpenLibraryWorkDetail,
   removeBookFromBag,
   type BagItem,
   type BookAuditEntry,
@@ -13,6 +15,7 @@ import {
   type BookSummary,
   type GroupReadingPlan,
   type OpenLibraryDiscoveryBook,
+  type OpenLibraryWorkDetail,
   type ReadingProgressSnapshot,
   type ShelfStatus,
 } from '@christian-hub/shared';
@@ -76,13 +79,208 @@ export function listAdminLocalBooks(): BookSummary[] {
   return readJson<BookSummary[]>(ADMIN_BOOKS_KEY, []);
 }
 
+// ----------------------------------------------------------------------------
+// Internal Open Library Catalog Integration (cached, offline-resilient)
+// ----------------------------------------------------------------------------
+const OL_FIELDS =
+  'key,title,author_name,cover_i,first_publish_year,number_of_pages_median,edition_count,publisher,isbn,language,ratings_average,ratings_count,ebook_access,public_scan_b,ia,subject,first_sentence';
+const OL_CATALOG_CACHE_KEY = 'chub-ol-catalog-v1';
+const OL_BOOK_STORE_KEY = 'chub-ol-book-store-v1';
+const OL_CATALOG_TTL_MS = 30 * 60_000;
+
+export const OPEN_LIBRARY_SHELVES: ReadonlyArray<{
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  query: string;
+  category: string;
+}> = [
+  {
+    id: 'ol-shelf-devotion',
+    slug: 'open-library-devotion',
+    title: 'Christian Devotion & Prayer',
+    description: 'Live catalog metadata from Open Library across classic and modern devotional works.',
+    query: 'christian devotion prayer',
+    category: 'Devotional',
+  },
+  {
+    id: 'ol-shelf-theology',
+    slug: 'open-library-theology',
+    title: 'Classic Christian Theology',
+    description: 'Foundational writings on grace, Scripture, and the Christian faith.',
+    query: 'christian theology classic',
+    category: 'Theology',
+  },
+  {
+    id: 'ol-shelf-bible',
+    slug: 'open-library-bible-study',
+    title: 'Bible Study & Commentary',
+    description: 'Study guides, Psalms reflections, and Scripture commentaries.',
+    query: 'bible commentary psalms',
+    category: 'Bible Study',
+  },
+];
+
+interface CachedOlCatalog {
+  ts: number;
+  shelves: Array<{ id: string; books: BookSummary[] }>;
+}
+
+export function getStoredOpenLibraryBooks(): Record<string, BookSummary> {
+  return readJson<Record<string, BookSummary>>(OL_BOOK_STORE_KEY, {});
+}
+
+export function cacheOpenLibraryBookRecords(list: readonly BookSummary[]): void {
+  if (list.length === 0) return;
+  const map = getStoredOpenLibraryBooks();
+  for (const b of list) {
+    if (b.source_kind === 'openlibrary') map[b.id] = b;
+  }
+  // Keep latest ~250 records so localStorage stays compact
+  const entries = Object.entries(map);
+  if (entries.length > 250) {
+    const trimmed = Object.fromEntries(entries.slice(entries.length - 250));
+    writeJson(OL_BOOK_STORE_KEY, trimmed);
+  } else {
+    writeJson(OL_BOOK_STORE_KEY, map);
+  }
+}
+
+export async function searchOpenLibraryBooks(
+  query: string,
+  options: { category?: string; limit?: number; signal?: AbortSignal } = {}
+): Promise<{ books: BookSummary[]; error: string | null }> {
+  const clean = query.trim();
+  if (!clean) return { books: [], error: null };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return {
+      books: [],
+      error: 'You are offline — showing saved and built-in library metadata.',
+    };
+  }
+  try {
+    const limit = Math.min(24, Math.max(4, options.limit ?? 12));
+    const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(clean)}&limit=${limit}&fields=${OL_FIELDS}`;
+    const res = await fetch(url, { signal: options.signal });
+    if (!res.ok) return { books: [], error: `Open Library returned ${res.status}.` };
+    const books = parseOpenLibraryBooks(await res.json(), options.category ?? 'Christian Library');
+    cacheOpenLibraryBookRecords(books);
+    return { books, error: null };
+  } catch (err) {
+    if ((err as { name?: string })?.name === 'AbortError') return { books: [], error: null };
+    return { books: [], error: 'Unable to reach Open Library right now.' };
+  }
+}
+
+export async function loadOpenLibraryShelves(options?: {
+  forceRefresh?: boolean;
+  signal?: AbortSignal;
+}): Promise<{
+  collections: BookCollection[];
+  books: BookSummary[];
+  error: string | null;
+  fromCache: boolean;
+}> {
+  const cached = readJson<CachedOlCatalog | null>(OL_CATALOG_CACHE_KEY, null);
+  const freshEnough = cached && Date.now() - cached.ts < OL_CATALOG_TTL_MS && !options?.forceRefresh;
+
+  const toResult = (data: CachedOlCatalog, fromCache: boolean, error: string | null) => {
+    const collections: BookCollection[] = [];
+    const seen = new Map<string, BookSummary>();
+    OPEN_LIBRARY_SHELVES.forEach((def, idx) => {
+      const shelfData = data.shelves.find((s) => s.id === def.id);
+      const list = shelfData?.books ?? [];
+      for (const b of list) seen.set(b.id, b);
+      if (list.length > 0) {
+        collections.push({
+          id: def.id,
+          slug: def.slug,
+          title: def.title,
+          description: def.description,
+          display_order: 10 + idx,
+          book_ids: list.map((b) => b.id),
+          is_published: true,
+        });
+      }
+    });
+    return { collections, books: Array.from(seen.values()), error, fromCache };
+  };
+
+  if (freshEnough && cached) {
+    return toResult(cached, true, null);
+  }
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (cached) return toResult(cached, true, 'Offline — showing cached Open Library catalog.');
+    return { collections: [], books: [], error: 'Offline — Open Library catalog unavailable.', fromCache: false };
+  }
+
+  const results = await Promise.all(
+    OPEN_LIBRARY_SHELVES.map(async (def) => {
+      const res = await searchOpenLibraryBooks(def.query, {
+        category: def.category,
+        limit: 8,
+        signal: options?.signal,
+      });
+      return { id: def.id, books: res.books, error: res.error };
+    })
+  );
+
+  const anyBooks = results.some((r) => r.books.length > 0);
+  if (!anyBooks) {
+    if (cached) return toResult(cached, true, 'Using cached Open Library metadata (live refresh unavailable).');
+    const firstErr = results.find((r) => r.error)?.error ?? 'Unable to load Open Library catalog.';
+    return { collections: [], books: [], error: firstErr, fromCache: false };
+  }
+
+  const snapshot: CachedOlCatalog = {
+    ts: Date.now(),
+    shelves: results.map((r) => ({ id: r.id, books: r.books })),
+  };
+  writeJson(OL_CATALOG_CACHE_KEY, snapshot);
+  return toResult(snapshot, false, null);
+}
+
+export async function loadOpenLibraryWorkMetadata(
+  bookId: string
+): Promise<OpenLibraryWorkDetail | null> {
+  if (!bookId.startsWith('ol-')) return null;
+  const workId = bookId.slice(3).replace(/[^A-Za-z0-9_-]/g, '');
+  if (!workId) return null;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+  try {
+    const res = await fetch(`https://openlibrary.org/works/${workId}.json`);
+    if (!res.ok) return null;
+    const detail = parseOpenLibraryWorkDetail(await res.json());
+    // Persist enriched description back into local book store for offline revisits
+    const map = getStoredOpenLibraryBooks();
+    const existing = map[bookId];
+    if (existing) {
+      map[bookId] = {
+        ...existing,
+        description: detail.description || existing.description,
+        topics: detail.subjects.length > 0 ? detail.subjects : existing.topics,
+        sample_pages:
+          detail.excerpts.length > 0 ? detail.excerpts : existing.sample_pages,
+      };
+      writeJson(OL_BOOK_STORE_KEY, map);
+    }
+    return detail;
+  } catch {
+    return null;
+  }
+}
+
 export async function getLibraryCatalog(options?: {
   includeUnpublished?: boolean;
 }): Promise<{ books: BookSummary[]; isSampleData: boolean }> {
   const base = await loadBookCatalog();
   const overrides = listAdminLocalBooks();
+  const storedOl = Object.values(getStoredOpenLibraryBooks());
   const map = new Map<string, BookSummary>();
   for (const b of base.books) map.set(b.id, b);
+  for (const b of storedOl) map.set(b.id, b);
   for (const b of overrides) map.set(b.id, b);
   let all = Array.from(map.values());
   if (!options?.includeUnpublished) {

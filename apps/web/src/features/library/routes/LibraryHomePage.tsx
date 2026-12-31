@@ -47,6 +47,7 @@ import {
   getReadingProgress,
   getWishlistIds,
   listOfflineBookIds,
+  loadOpenLibraryShelves,
   removeFromBookBag,
   toggleWishlistBook,
 } from '../data/library-repository';
@@ -71,6 +72,8 @@ export function LibraryHomePage() {
   const [bagItems, setBagItems] = useState<BagItem[]>(() => getBagItems());
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [olLoading, setOlLoading] = useState(false);
+  const [olNotice, setOlNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [bagOpen, setBagOpen] = useState(false);
@@ -102,6 +105,25 @@ export function LibraryHomePage() {
         await cleanupRevokedPaidPdfCache(entRes);
       }
       setOfflineIds(await listOfflineBookIds());
+
+      // Load live Open Library metadata shelves directly into the internal Library
+      setOlLoading(true);
+      void loadOpenLibraryShelves().then((olRes) => {
+        setOlLoading(false);
+        if (olRes.books.length > 0) {
+          setBooks((prev) => {
+            const map = new Map(prev.map((b) => [b.id, b]));
+            for (const b of olRes.books) map.set(b.id, b);
+            return Array.from(map.values());
+          });
+          setCollections((prev) => {
+            const map = new Map(prev.map((c) => [c.id, c]));
+            for (const c of olRes.collections) map.set(c.id, c);
+            return Array.from(map.values()).sort((a, b) => a.display_order - b.display_order);
+          });
+        }
+        setOlNotice(olRes.error);
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load the library right now.');
     } finally {
@@ -175,6 +197,10 @@ export function LibraryHomePage() {
   };
 
   const openBookCardAction = (book: BookSummary) => {
+    if (book.source_kind === 'openlibrary') {
+      navigate(`/library/${encodeURIComponent(book.id)}`);
+      return;
+    }
     const accessible = canAccessFullBook(book.is_free, entitlements, book.id);
     if (accessible) {
       navigate(`/library/${encodeURIComponent(book.id)}/read`);
@@ -361,7 +387,11 @@ export function LibraryHomePage() {
                       )}
                     </div>
                     <Link
-                      to="/library/search"
+                      to={
+                        col.id.startsWith('ol-shelf-')
+                          ? `/library/search?q=${encodeURIComponent(col.title.split('&')[0]?.trim() ?? col.title)}`
+                          : '/library/search'
+                      }
                       className="text-xs font-semibold text-accent hover:underline"
                     >
                       Explore all
@@ -395,6 +425,17 @@ export function LibraryHomePage() {
                 </section>
               );
             })
+          )}
+
+          {olLoading && (
+            <p role="status" className="text-xs text-secondary">
+              Loading Open Library catalog shelves…
+            </p>
+          )}
+          {!olLoading && olNotice && (
+            <p role="status" className="text-xs text-secondary">
+              {olNotice}
+            </p>
           )}
         </div>
       )}

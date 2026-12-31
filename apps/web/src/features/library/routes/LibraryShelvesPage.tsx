@@ -244,7 +244,13 @@ export function LibraryShelvesPage() {
                   toggleWishlistBook(b.id);
                   setShelfMap(getShelfMap());
                 }}
-                onPrimaryAction={() => navigate(`/library/${encodeURIComponent(b.id)}/read`)}
+                onPrimaryAction={() =>
+                  navigate(
+                    b.source_kind === 'openlibrary'
+                      ? `/library/${encodeURIComponent(b.id)}`
+                      : `/library/${encodeURIComponent(b.id)}/read`
+                  )
+                }
               />
             ))}
           </div>

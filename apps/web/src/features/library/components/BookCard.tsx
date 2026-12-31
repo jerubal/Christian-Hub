@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Check, CheckCircle2, Heart, ShoppingBag } from 'lucide-react';
+import { Check, CheckCircle2, Heart, ShoppingBag, Star } from 'lucide-react';
 import { computeReadingPercent, formatPrice, type BookSummary } from '@christian-hub/shared';
 import { BookCover } from './BookCover';
 
@@ -46,28 +46,32 @@ export function BookCard({
           />
         </Link>
 
-        {/* Access state badge (Free / Owned / Price or Preview when store disabled) */}
+        {/* Solid opaque badge anchored bottom-left so it never overlaps the cover icon or blurs over photos */}
         <span
-          className={`pointer-events-none absolute left-5 top-5 rounded-full px-2 py-0.5 text-[10px] font-bold shadow ${
-            accessible ? 'bg-canvas/90 text-answered' : 'bg-canvas/90 text-warning'
+          className={`pointer-events-none absolute bottom-2.5 left-5 rounded-full border border-border bg-canvas px-2.5 py-0.5 text-[10px] font-bold shadow-md ${
+            accessible ? 'text-answered' : book.source_kind === 'openlibrary' ? 'text-accent' : 'text-warning'
           }`}
         >
           {book.is_free
-            ? 'Free'
+            ? book.source_kind === 'openlibrary'
+              ? 'Public Domain'
+              : 'Free'
             : owned
               ? 'Owned'
-              : storeEnabled
-                ? formatPrice(book.price_cents, book.currency)
-                : 'Preview'}
+              : book.source_kind === 'openlibrary'
+                ? 'Open Library'
+                : storeEnabled
+                  ? formatPrice(book.price_cents, book.currency)
+                  : 'Preview'}
         </span>
 
-        {/* 44x44 touch target shelf bookmark/heart button */}
+        {/* 44x44 touch target shelf bookmark/heart button with solid opaque backdrop */}
         <button
           type="button"
           aria-label={saved ? `Remove ${book.title} from Want to read` : `Add ${book.title} to Want to read`}
           aria-pressed={saved}
           onClick={onToggleSave}
-          className={`absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-canvas/85 backdrop-blur-sm transition-colors hover:bg-canvas ${
+          className={`absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full border border-border bg-canvas shadow-md transition-colors hover:border-accent ${
             saved ? 'text-accent' : 'text-secondary hover:text-primary'
           }`}
         >
@@ -98,6 +102,24 @@ export function BookCard({
           {book.publish_year ? ` · ${book.publish_year}` : ''}
         </p>
 
+        {/* Rich Open Library / Catalog metadata strip (pages, editions, rating, language) */}
+        {(Boolean(book.rating_average && book.rating_average > 0) ||
+          Boolean(book.edition_count && book.edition_count > 0) ||
+          book.page_count > 0) && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-secondary tabular-nums">
+            {book.rating_average && book.rating_average > 0 ? (
+              <span className="inline-flex items-center gap-0.5 font-semibold text-warning">
+                <Star className="h-2.5 w-2.5 fill-current" />
+                {book.rating_average.toFixed(1)}
+                {book.rating_count && book.rating_count > 0 ? ` (${book.rating_count})` : ''}
+              </span>
+            ) : null}
+            {book.page_count > 0 ? <span>{book.page_count}p</span> : null}
+            {book.edition_count && book.edition_count > 0 ? <span>{book.edition_count} ed.</span> : null}
+            {book.language ? <span>{book.language.toUpperCase()}</span> : null}
+          </div>
+        )}
+
         {pct > 0 && (
           <div className="space-y-1 pt-1">
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
@@ -121,8 +143,10 @@ export function BookCard({
                   : 'bg-elevated text-primary hover:border hover:border-accent'
             }`}
           >
-            {accessible ? (
+            {accessible && book.source_kind !== 'openlibrary' ? (
               lastReadPage > 1 ? `Resume p.${lastReadPage}` : 'Read'
+            ) : book.source_kind === 'openlibrary' ? (
+              'View details'
             ) : !storeEnabled ? (
               'Preview'
             ) : inBag ? (
@@ -173,14 +197,26 @@ export function BookListRow({
 
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-          <span className={`font-bold ${accessible ? 'text-answered' : 'text-warning'}`}>
+          <span
+            className={`font-bold ${
+              accessible
+                ? 'text-answered'
+                : book.source_kind === 'openlibrary'
+                  ? 'text-accent'
+                  : 'text-warning'
+            }`}
+          >
             {book.is_free
-              ? 'Free'
+              ? book.source_kind === 'openlibrary'
+                ? 'Public Domain'
+                : 'Free'
               : owned
                 ? 'Owned'
-                : storeEnabled
-                  ? formatPrice(book.price_cents, book.currency)
-                  : 'Preview'}
+                : book.source_kind === 'openlibrary'
+                  ? 'Open Library'
+                  : storeEnabled
+                    ? formatPrice(book.price_cents, book.currency)
+                    : 'Preview'}
           </span>
           <span className="text-secondary">· {book.category}</span>
           {offline && (
@@ -198,7 +234,9 @@ export function BookListRow({
         </Link>
         <p className="truncate text-xs text-secondary">
           {book.author}
-          {book.publish_year ? ` · ${book.publish_year}` : ''} · {book.page_count}p
+          {book.publish_year ? ` · ${book.publish_year}` : ''}
+          {book.page_count > 0 ? ` · ${book.page_count}p` : ''}
+          {book.edition_count ? ` · ${book.edition_count} ed.` : ''}
         </p>
 
         {pct > 0 && (
@@ -234,7 +272,17 @@ export function BookListRow({
                 : 'bg-elevated text-primary'
           }`}
         >
-          {accessible ? (lastReadPage > 1 ? 'Resume' : 'Read') : !storeEnabled ? 'Preview' : inBag ? 'In Bag' : 'Buy'}
+          {accessible && book.source_kind !== 'openlibrary'
+            ? lastReadPage > 1
+              ? 'Resume'
+              : 'Read'
+            : book.source_kind === 'openlibrary'
+              ? 'Details'
+              : !storeEnabled
+                ? 'Preview'
+                : inBag
+                  ? 'In Bag'
+                  : 'Buy'}
         </button>
       </div>
     </article>
