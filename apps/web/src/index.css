@@ -117,3 +117,58 @@ input[type='range'].chub-scrubber::-moz-range-thumb {
 input[type='search']::-webkit-search-cancel-button {
   display: none;
 }
+
+/* ============================================================================
+ * Reading Room Visual System (Library SRS §13.2)
+ * Scoped cleanly to /library/* so the rest of the app stays Evening Fellowship.
+ * Plain paper / warm charcoal surfaces let book covers carry the color.
+ * ============================================================================ */
+[data-theme='light'] .reading-room,
+.reading-room {
+  --bg-canvas: #faf7f0;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f2ede3;
+  --border-subtle: #e4ddd0;
+  --text-primary: #1f2430;
+  --text-secondary: #5f6470;
+  --accent-primary: #7a2e3a;
+  --accent-ink: #faf7f0;
+  --status-answered: #1f7a4c;
+  --status-warning: #92400e;
+  --status-danger: #991b1b;
+}
+
+[data-theme='dark'] .reading-room {
+  --bg-canvas: #151412;
+  --bg-surface: #201e1b;
+  --bg-elevated: #2a2723;
+  --border-subtle: #35312c;
+  --text-primary: #ece7dd;
+  --text-secondary: #aba69c;
+  --accent-primary: #e29aa5;
+  --accent-ink: #151412;
+  --status-answered: #6ee7b7;
+  --status-warning: #fbbf24;
+  --status-danger: #f87171;
+}
+
+[data-theme='sepia'] .reading-room {
+  --bg-canvas: #f4ecd8;
+  --bg-surface: #efe4ca;
+  --bg-elevated: #e5d7b8;
+  --border-subtle: #d5c4a1;
+  --text-primary: #3b2f20;
+  --text-secondary: #6b5840;
+  --accent-primary: #7a2e3a;
+  --accent-ink: #faf6ee;
+}
+
+.reading-room {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.rr-motion {
+  transition-duration: 180ms;
+  transition-timing-function: ease-out;
+}

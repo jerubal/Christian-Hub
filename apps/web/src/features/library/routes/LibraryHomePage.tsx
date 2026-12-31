@@ -1,18 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Library, Receipt, Search, Settings2, ShoppingBag } from 'lucide-react';
 import {
-  BookOpen,
-  Library,
-  NotebookPen,
-  Receipt,
-  Search,
-  Settings2,
-  ShoppingBag,
-} from 'lucide-react';
-import {
-  MAX_PRIVATE_NOTE_QUOTE_CHARS,
   canAccessFullBook,
-  truncateExcerpt,
   type BagItem,
   type BookCollection,
   type BookSummary,
@@ -27,14 +17,16 @@ import {
   startCheckoutSession,
 } from '../../../lib/library-store';
 import { BagDrawer } from '../components/BagDrawer';
-import { BookCard, BookListRow } from '../components/BookCard';
+import { BookCard } from '../components/BookCard';
+import { ContinueCard } from '../components/ContinueCard';
 import {
   LibraryEmptyShelf,
   LibraryErrorState,
   LibraryOfflineBanner,
   LibrarySkeleton,
 } from '../components/LibraryStates';
-import { pickDailyDevotional } from '../data/classic-books';
+import { ReadingRoomShell } from '../components/ReadingRoomShell';
+import { Shelf } from '../components/Shelf';
 import {
   LIBRARY_STATE_CHANGED,
   STORE_ENABLED,
@@ -53,16 +45,14 @@ import {
 } from '../data/library-repository';
 
 /**
- * Library Home (`/library`) — SRS §3 & §4.1:
- * - Continue reading FIRST when a book is in progress (LIB-DIS-01)
- * - Admin-curated shelves in admin-set order (LIB-DIS-02)
- * - Sideways-scrolling shelves on phone, wider grid on desktop (§6.1)
- * - No Buy buttons while store is disabled (LIB-STO-06)
+ * Reading Room Home (`/library`) — SRS §13, §14.1:
+ * - Warm paper/charcoal surfaces letting book covers carry the color.
+ * - Continue reading is the LARGEST element on Home (or calm "Start here" card for new readers).
+ * - Need-based shelves ("New to faith", "Prayer", "Classics", plus live Open Library shelves).
  */
 export function LibraryHomePage() {
   const { authUser, role } = useAuth();
   const navigate = useNavigate();
-  const [dailyDevo] = useState(() => pickDailyDevotional());
 
   const [books, setBooks] = useState<BookSummary[]>([]);
   const [collections, setCollections] = useState<BookCollection[]>(() => getCollections());
@@ -75,7 +65,6 @@ export function LibraryHomePage() {
   const [olLoading, setOlLoading] = useState(false);
   const [olNotice, setOlNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [searchInput, setSearchInput] = useState('');
   const [bagOpen, setBagOpen] = useState(false);
   const [provider, setProvider] = useState<PaymentProviderName>('chapa');
   const [toast, setToast] = useState<string | null>(null);
@@ -85,7 +74,7 @@ export function LibraryHomePage() {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4000);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3500);
   }, []);
 
   const reload = useCallback(async () => {
@@ -106,7 +95,6 @@ export function LibraryHomePage() {
       }
       setOfflineIds(await listOfflineBookIds());
 
-      // Load live Open Library metadata shelves directly into the internal Library
       setOlLoading(true);
       void loadOpenLibraryShelves().then((olRes) => {
         setOlLoading(false);
@@ -149,28 +137,29 @@ export function LibraryHomePage() {
   const bookMap = useMemo(() => new Map(books.map((b) => [b.id, b])), [books]);
   const progressMap = getAllReadingProgressMap();
 
-  const continueReading = useMemo(
-    () =>
-      books
-        .filter(
-          (b) =>
-            canAccessFullBook(b.is_free, entitlements, b.id) &&
-            (progressMap[b.id]?.last_read_page ?? 0) > 1
-        )
-        .sort(
-          (a, b) =>
-            Date.parse(progressMap[b.id]?.updated_at ?? '0') -
-            Date.parse(progressMap[a.id]?.updated_at ?? '0')
-        )
-        .slice(0, 4),
-    [books, entitlements, progressMap]
-  );
+  const activeReadingBook = useMemo(() => {
+    const candidates = books
+      .filter(
+        (b) =>
+          b.source_kind !== 'openlibrary' &&
+          canAccessFullBook(b.is_free, entitlements, b.id) &&
+          (progressMap[b.id]?.last_read_page ?? 0) > 1
+      )
+      .sort(
+        (a, b) =>
+          Date.parse(progressMap[b.id]?.updated_at ?? '0') -
+          Date.parse(progressMap[a.id]?.updated_at ?? '0')
+      );
+    return candidates[0] ?? null;
+  }, [books, entitlements, progressMap]);
 
-  const handleSearchSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const q = searchInput.trim();
-    navigate(q ? `/library/search?q=${encodeURIComponent(q)}` : '/library/search');
-  };
+  const starterBook = useMemo(
+    () =>
+      books.find((b) => b.id === 'classic-pilgrims-progress') ??
+      books.find((b) => b.is_free && b.source_kind !== 'openlibrary') ??
+      null,
+    [books]
+  );
 
   const handleBagCheckout = async () => {
     let created = 0;
@@ -196,212 +185,96 @@ export function LibraryHomePage() {
     }
   };
 
-  const openBookCardAction = (book: BookSummary) => {
-    if (book.source_kind === 'openlibrary') {
-      navigate(`/library/${encodeURIComponent(book.id)}`);
-      return;
-    }
-    const accessible = canAccessFullBook(book.is_free, entitlements, book.id);
-    if (accessible) {
-      navigate(`/library/${encodeURIComponent(book.id)}/read`);
-    } else if (!STORE_ENABLED) {
-      navigate(`/library/${encodeURIComponent(book.id)}`);
-    } else if (bagItems.some((it) => it.book.id === book.id)) {
-      setBagOpen(true);
-    } else {
-      const res = addToBookBag(book);
-      setBagItems(res.items);
-      showToast(`Added "${book.title}" to your bag`);
-    }
-  };
-
   return (
-    <div className="space-y-6">
-      {/* Header + Quick Route Links */}
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-3xl font-bold tracking-tight text-primary">Library</h2>
-          <p className="mt-1 text-sm text-secondary">
-            Timeless Christian classics, daily reading, and your personal bookshelf.
-          </p>
-        </div>
+    <ReadingRoomShell>
+      <div className="space-y-8">
+        {/* Quiet Reading Room header (§14.1) */}
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-serif text-3xl font-bold tracking-tight text-primary">Library</h2>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canManageLibrary && (
+          <nav aria-label="Library navigation" className="flex flex-wrap items-center gap-2">
             <Link
-              to="/admin/library"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary hover:border-accent"
+              to="/library/search"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary rr-motion hover:border-accent"
             >
-              <Settings2 className="h-4 w-4 text-accent" /> Manage
+              <Search className="h-4 w-4 text-accent" /> Search
             </Link>
-          )}
-          {STORE_ENABLED && (
-            <button
-              type="button"
-              onClick={() => setBagOpen(true)}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary hover:border-accent"
-            >
-              <ShoppingBag className="h-4 w-4 text-accent" />
-              Bag ({bagItems.length})
-            </button>
-          )}
-        </div>
-      </header>
-
-      {/* Search Bar + Section Pills */}
-      <div className="flex flex-wrap items-center gap-2">
-        <form onSubmit={handleSearchSubmit} className="relative min-w-[220px] flex-1 max-w-md">
-          <Search className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-secondary" />
-          <input
-            type="text"
-            inputMode="search"
-            enterKeyHint="search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search books, authors, or Bible books…"
-            className="min-h-[44px] w-full rounded-full border border-border bg-surface pl-10 pr-4 text-sm text-primary placeholder:text-secondary/70"
-          />
-        </form>
-
-        <nav aria-label="Library navigation" className="flex flex-wrap gap-2">
-          <Link
-            to="/library/search"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary hover:border-accent"
-          >
-            <Search className="h-3.5 w-3.5 text-accent" /> Browse all
-          </Link>
-          <Link
-            to="/library/shelves"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary hover:border-accent"
-          >
-            <Library className="h-3.5 w-3.5 text-accent" /> My shelves
-          </Link>
-          {(STORE_ENABLED || orderCount > 0) && (
             <Link
-              to="/library/orders"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary hover:border-accent"
+              to="/library/shelves"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary rr-motion hover:border-accent"
             >
-              <Receipt className="h-3.5 w-3.5 text-accent" /> Orders ({orderCount})
+              <Library className="h-4 w-4 text-accent" /> My shelves
             </Link>
-          )}
-        </nav>
-      </div>
+            {(STORE_ENABLED || orderCount > 0) && (
+              <Link
+                to="/library/orders"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary rr-motion hover:border-accent"
+              >
+                <Receipt className="h-4 w-4 text-accent" /> Orders
+              </Link>
+            )}
+            {canManageLibrary && (
+              <Link
+                to="/admin/library"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary rr-motion hover:border-accent"
+              >
+                <Settings2 className="h-4 w-4 text-accent" /> Manage
+              </Link>
+            )}
+            {STORE_ENABLED && (
+              <button
+                type="button"
+                onClick={() => setBagOpen(true)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-surface px-4 text-xs font-semibold text-primary rr-motion hover:border-accent"
+              >
+                <ShoppingBag className="h-4 w-4 text-accent" /> Bag ({bagItems.length})
+              </button>
+            )}
+          </nav>
+        </header>
 
-      {isOffline && <LibraryOfflineBanner />}
-      {loading && <LibrarySkeleton variant="home" />}
-      {!loading && error && <LibraryErrorState message={error} onRetry={() => void reload()} />}
+        {isOffline && <LibraryOfflineBanner />}
+        {loading && <LibrarySkeleton variant="home" />}
+        {!loading && error && <LibraryErrorState message={error} onRetry={() => void reload()} />}
 
-      {!loading && !error && (
-        <div className="space-y-8">
-          {/* 1. Continue Reading FIRST when user has a book in progress (LIB-DIS-01) */}
-          {continueReading.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold tracking-tight text-primary">Continue reading</h3>
-                <Link to="/library/shelves?tab=reading" className="text-xs font-semibold text-accent hover:underline">
-                  See all
-                </Link>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {continueReading.map((book) => (
-                  <BookListRow
-                    key={book.id}
-                    book={book}
-                    owned={entitlements.has(book.id)}
-                    saved={wishlistIds.includes(book.id)}
-                    offline={offlineIds.has(book.id)}
-                    inBag={bagItems.some((it) => it.book.id === book.id)}
-                    storeEnabled={STORE_ENABLED}
-                    lastReadPage={getReadingProgress(book.id).last_read_page}
-                    onToggleSave={() => {
-                      const res = toggleWishlistBook(book.id);
-                      setWishlistIds(res.ids);
-                      showToast(res.saved ? `Added "${book.title}" to Want to read` : `Removed from shelf`);
-                    }}
-                    onPrimaryAction={() => openBookCardAction(book)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
+        {!loading && !error && (
+          <div className="space-y-9">
+            {/* Largest Hero Card: Continue reading (or Start here for new readers) (§13.1, §14.1) */}
+            {activeReadingBook ? (
+              <ContinueCard
+                book={activeReadingBook}
+                lastReadPage={getReadingProgress(activeReadingBook.id).last_read_page}
+              />
+            ) : starterBook ? (
+              <ContinueCard book={starterBook} lastReadPage={1} isNewReader />
+            ) : null}
 
-          {/* Featured Daily Reading Devotional Card */}
-          <section className="rounded-3xl border border-accent/25 bg-gradient-to-br from-surface via-surface to-elevated p-5 sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="max-w-2xl space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-accent">
-                  Daily Reading · {dailyDevo.scripture_ref}
-                </p>
-                <h3 className="text-xl font-bold tracking-tight text-primary">{dailyDevo.title}</h3>
-                <blockquote className="font-serif text-sm italic leading-relaxed text-primary/90">
-                  “{dailyDevo.scripture}”
-                </blockquote>
-                <p className="text-xs leading-relaxed text-secondary">{dailyDevo.reflection}</p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  to={`/library/${encodeURIComponent(dailyDevo.book_id)}/read?page=${dailyDevo.page}`}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-accent px-5 text-xs font-semibold text-accent-ink"
-                >
-                  <BookOpen className="h-4 w-4" /> Read Classic
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const excerpt = truncateExcerpt(dailyDevo.scripture, MAX_PRIVATE_NOTE_QUOTE_CHARS).text;
-                    const params = new URLSearchParams({
-                      ref: 'book',
-                      id: dailyDevo.book_id,
-                      page: String(dailyDevo.page),
-                      excerpt,
-                    });
-                    navigate(`/notebook?${params.toString()}`);
-                  }}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border bg-elevated px-4 text-xs font-semibold text-primary hover:border-accent"
-                >
-                  <NotebookPen className="h-3.5 w-3.5" /> Save to Notebook
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* 2. Admin-curated shelves in admin-set order (LIB-DIS-02) */}
-          {collections.length === 0 ? (
-            <LibraryEmptyShelf
-              title="No curated shelves yet"
-              description="Browse the full catalog to find free Christian classics ready to read."
-            />
-          ) : (
-            collections.map((col) => {
-              const shelfBooks = col.book_ids
-                .map((id) => bookMap.get(id))
-                .filter((b): b is BookSummary => Boolean(b));
-              if (shelfBooks.length === 0) return null;
-              return (
-                <section key={col.id} className="space-y-3">
-                  <div className="flex flex-wrap items-end justify-between gap-2">
-                    <div>
-                      <h3 className="text-lg font-bold tracking-tight text-primary">{col.title}</h3>
-                      {col.description && (
-                        <p className="text-xs text-secondary">{col.description}</p>
-                      )}
-                    </div>
-                    <Link
-                      to={
-                        col.id.startsWith('ol-shelf-')
-                          ? `/library/search?q=${encodeURIComponent(col.title.split('&')[0]?.trim() ?? col.title)}`
-                          : '/library/search'
-                      }
-                      className="text-xs font-semibold text-accent hover:underline"
-                    >
-                      Explore all
-                    </Link>
-                  </div>
-
-                  {/* Sideways-scrolling shelf on phone, clean grid on desktop (§6.1) */}
-                  <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0 lg:grid-cols-4">
+            {/* Need-based Shelves (built-in + live Open Library) */}
+            {collections.length === 0 ? (
+              <LibraryEmptyShelf
+                title="No shelves yet"
+                description="Search the catalog to discover free classics and Open Library books."
+              />
+            ) : (
+              collections.map((col) => {
+                const shelfBooks = col.book_ids
+                  .map((id) => bookMap.get(id))
+                  .filter((b): b is BookSummary => Boolean(b));
+                if (shelfBooks.length === 0) return null;
+                const seeAllQuery = col.id.startsWith('ol-shelf-')
+                  ? col.title
+                  : col.slug === 'new-to-faith'
+                    ? 'faith'
+                    : col.slug;
+                return (
+                  <Shelf
+                    key={col.id}
+                    title={col.title}
+                    description={col.description}
+                    seeAllTo={`/library/search?q=${encodeURIComponent(seeAllQuery)}`}
+                  >
                     {shelfBooks.map((book) => (
-                      <div key={book.id} className="w-44 shrink-0 md:w-auto">
+                      <div key={book.id} className="w-36 shrink-0 sm:w-40 md:w-auto">
                         <BookCard
                           book={book}
                           owned={entitlements.has(book.id)}
@@ -414,31 +287,37 @@ export function LibraryHomePage() {
                             const res = toggleWishlistBook(book.id);
                             setWishlistIds(res.ids);
                             showToast(
-                              res.saved ? `Added "${book.title}" to Want to read` : 'Removed from shelf'
+                              res.saved
+                                ? `Saved “${book.title}” to Want to read`
+                                : 'Removed from shelf'
                             );
                           }}
-                          onPrimaryAction={() => openBookCardAction(book)}
+                          onPrimaryAction={() =>
+                            book.source_kind === 'openlibrary'
+                              ? navigate(`/library/${encodeURIComponent(book.id)}`)
+                              : navigate(`/library/${encodeURIComponent(book.id)}/read`)
+                          }
                         />
                       </div>
                     ))}
-                  </div>
-                </section>
-              );
-            })
-          )}
+                  </Shelf>
+                );
+              })
+            )}
 
-          {olLoading && (
-            <p role="status" className="text-xs text-secondary">
-              Loading Open Library catalog shelves…
-            </p>
-          )}
-          {!olLoading && olNotice && (
-            <p role="status" className="text-xs text-secondary">
-              {olNotice}
-            </p>
-          )}
-        </div>
-      )}
+            {olLoading && (
+              <p role="status" className="text-xs text-secondary">
+                Loading Open Library shelves…
+              </p>
+            )}
+            {!olLoading && olNotice && (
+              <p role="status" className="text-xs text-secondary">
+                {olNotice}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
 
       {STORE_ENABLED && (
         <BagDrawer
@@ -464,6 +343,6 @@ export function LibraryHomePage() {
           {toast}
         </div>
       )}
-    </div>
+    </ReadingRoomShell>
   );
 }

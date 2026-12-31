@@ -1,5 +1,13 @@
-import { Suspense, lazy } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [pathname]);
+  return null;
+}
 import { AppShell } from './components/AppShell';
 import { RequireAuth, RequireRole } from './components/RouteGuards';
 import { AuthProvider } from './context/AuthContext';
@@ -109,6 +117,7 @@ export function App() {
       <AuthProvider>
         <MediaFocusProvider>
           <BrowserRouter>
+            <ScrollToTop />
             <AppShell>
               <Suspense fallback={<RouteFallback />}>
                 <Routes>

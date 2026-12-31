@@ -166,7 +166,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main content column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border/80 bg-canvas/90 px-4 backdrop-blur-md lg:px-6">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-canvas px-4 lg:px-6">
           <span className="text-sm font-bold tracking-tight lg:hidden">{t('app.shortName')}</span>
           <span className="hidden text-xs font-medium text-secondary lg:inline">
             Quiet daily devotion &amp; fellowship
@@ -268,7 +268,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <nav
             aria-label="Mobile navigation"
-            className="grid grid-cols-5 border-t border-border bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
+            className="grid grid-cols-5 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
           >
             {PRIMARY_TABS.map(({ to, labelKey, icon: Icon }) => (
               <NavLink

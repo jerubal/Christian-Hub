@@ -42,7 +42,7 @@ export function MiniPlayer() {
     <div
       role="region"
       aria-label="Hosted audio mini-player"
-      className="overflow-hidden rounded-2xl border border-border bg-elevated/95 text-primary shadow-xl backdrop-blur-md"
+      className="overflow-hidden rounded-2xl border border-border bg-elevated text-primary shadow-xl"
     >
       <div className="h-0.5 w-full bg-border">
         <div

@@ -173,6 +173,7 @@ export interface BookSummary {
   is_published?: boolean;
   featured_quote?: string;
   featured_scripture?: string;
+  why_read_this?: string;
   openlibrary_key?: string | null;
   edition_count?: number | null;
   publisher?: string | null;

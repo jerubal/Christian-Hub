@@ -10,6 +10,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { loadActiveEntitlements } from '../../../lib/library-store';
 import { BookListRow } from '../components/BookCard';
 import { LibraryEmptyShelf, LibrarySkeleton } from '../components/LibraryStates';
+import { ReadingRoomShell } from '../components/ReadingRoomShell';
 import {
   LIBRARY_STATE_CHANGED,
   STORE_ENABLED,
@@ -102,24 +103,25 @@ export function LibraryShelvesPage() {
   }, [tab, books, shelfMap, progressMap, entitlements, usage.byBook]);
 
   const tabs: Array<[ShelvesTab, string]> = [
-    ['want_to_read', 'Want to read'],
     ['reading', 'Reading'],
+    ['want_to_read', 'Want to read'],
     ['finished', 'Finished'],
     ...(STORE_ENABLED || entitlements.size > 0 ? ([['purchased', 'Purchased']] as Array<[ShelvesTab, string]>) : []),
-    ['highlights', `Highlights (${highlights.length})`],
     ['downloads', `Downloads (${usage.count})`],
+    ['highlights', `Highlights (${highlights.length})`],
   ];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <Link to="/library" className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-accent hover:underline">
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to Library
-          </Link>
-          <h2 className="text-3xl font-bold tracking-tight text-primary">My shelves</h2>
+    <ReadingRoomShell>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <Link to="/library" className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-accent hover:underline">
+              <ArrowLeft className="h-3.5 w-3.5" /> Library
+            </Link>
+            <h2 className="font-serif text-3xl font-bold tracking-tight text-primary">My shelves</h2>
+          </div>
         </div>
-      </div>
 
       <nav aria-label="Shelves" className="flex flex-wrap gap-2">
         {tabs.map(([id, label]) => (
@@ -256,6 +258,7 @@ export function LibraryShelvesPage() {
           </div>
         )
       )}
-    </div>
+      </div>
+    </ReadingRoomShell>
   );
 }

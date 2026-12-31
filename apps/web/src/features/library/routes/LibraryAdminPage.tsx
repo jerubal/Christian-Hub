@@ -13,6 +13,7 @@ import {
   type BookSummary,
 } from '@christian-hub/shared';
 import { useAuth } from '../../../context/AuthContext';
+import { ReadingRoomShell } from '../components/ReadingRoomShell';
 import {
   getCollections,
   getLibraryCatalog,
@@ -172,6 +173,7 @@ export function LibraryAdminPage() {
   const freeCount = books.filter((b) => b.is_free && b.is_published !== false).length;
 
   return (
+    <ReadingRoomShell>
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -464,5 +466,6 @@ export function LibraryAdminPage() {
         </div>
       )}
     </div>
+    </ReadingRoomShell>
   );
 }

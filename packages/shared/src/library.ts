@@ -164,6 +164,19 @@ export function computeReadingPercent(lastReadPage: number, pageCount: number): 
 }
 
 /**
+ * Library SRS §13.1: Approximate reading time estimate (~1 minute per page).
+ * Returns null when page count is missing or zero so callers hide it honestly.
+ */
+export function estimateReadingTimeLabel(pageCount: number): string | null {
+  if (!Number.isFinite(pageCount) || pageCount <= 0) return null;
+  const mins = Math.max(1, Math.round(pageCount * 1.0));
+  if (mins < 60) return `about ${mins} min`;
+  const hrs = Math.round(mins / 60);
+  if (hrs === 1) return 'about 1 hour';
+  return `about ${hrs} hours`;
+}
+
+/**
  * LIB-PER-03: Merge offline and synced reading progress safely.
  * Keeps the page with the newest timestamp and unions bookmarks without losing offline additions.
  */

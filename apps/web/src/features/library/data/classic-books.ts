@@ -38,6 +38,8 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     featured_scripture: 'Matthew 7:13–14',
     featured_quote:
       'Keep that light in your eye, and go up directly thereto: so shalt thou see the gate.',
+    why_read_this:
+      'Ideal for readers who feel weighed down or unsure how faith moves through hard seasons. Bunyan turns the whole Christian journey into a memorable story you can picture.',
     description:
       'John Bunyan’s enduring allegory of the Christian pilgrimage from the City of Destruction toward the Celestial City, written with vivid warmth and Scripture-shaped hope.',
     page_count: 5,
@@ -77,6 +79,8 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     featured_scripture: 'Psalm 145:3',
     featured_quote:
       'Thou hast made us for Thyself, and our heart is restless, until it repose in Thee.',
+    why_read_this:
+      'Written for anyone asking honest questions about meaning, regret, and grace. Augustine prays out loud in plain warmth that meets modern readers right where they are.',
     description:
       'A classic spiritual autobiography written directly as prayer—tracing Augustine’s journey through questioning, sorrow, mercy, and lasting rest in God.',
     page_count: 4,
@@ -114,6 +118,8 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     ],
     featured_scripture: 'John 8:12',
     featured_quote: 'He who follows Me walks not in darkness, says the Lord.',
+    why_read_this:
+      'Helpful when life feels noisy and your soul longs for quiet simplicity. Short passages invite slow morning reflection rather than rushed reading.',
     description:
       'Quiet, searching meditations on humility, Scripture, inner stillness, and steadfast devotion to the pattern of Christ’s life.',
     page_count: 4,
@@ -150,6 +156,8 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     ],
     featured_scripture: '1 Thessalonians 5:17',
     featured_quote: 'The time of business does not with me differ from the time of prayer.',
+    why_read_this:
+      'Encouraging for busy students, parents, and workers who struggle to pray consistently. Brother Lawrence shows how ordinary tasks become calm spaces of fellowship with God.',
     description:
       'Letters and gentle conversations showing how ordinary work, washing dishes, and quiet errands become unbroken fellowship with God.',
     page_count: 3,
@@ -186,6 +194,8 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     featured_scripture: 'Psalm 19:1',
     featured_quote:
       'Because children have abounding vitality, they want things repeated and unchanged.',
+    why_read_this:
+      'Great for curious minds or anyone exploring why historic Christian belief makes deep sense. Chesterton blends sharp clarity with surprising joy.',
     description:
       'A sparkling, wonder-filled defense of historic Christian faith, gratitude, and the surprising sanity of the Gospel.',
     page_count: 3,
@@ -221,6 +231,8 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     ],
     featured_scripture: 'Romans 5:20',
     featured_quote: 'Where sin abounded, grace did much more abound.',
+    why_read_this:
+      'Comforting for readers wrestling with doubt or old failures. Bunyan speaks candidly about fear and how Scripture steadily restored his peace.',
     description:
       'Bunyan’s candid memoir of wrestling with doubt, discovering mercy in Scripture, and enduring imprisonment with steady peace.',
     page_count: 3,
@@ -255,6 +267,8 @@ export const CLASSIC_BOOKS: BookSummary[] = [
     ],
     featured_scripture: 'Psalm 23:1',
     featured_quote: 'እግዚአብሔር እረኛዬ ነው፥ የሚያሳጣኝም የለም።',
+    why_read_this:
+      'A gentle Amharic companion rooted in Psalms 23 and 121 for quiet evening prayer in Ge’ez script.',
     description:
       'Short Amharic devotional reflection verifying clean Ge’ez typography, search, and comfortable phone reading.',
     page_count: 2,
@@ -331,41 +345,42 @@ export const CLASSIC_BOOKS: BookSummary[] = [
 
 export const BUILTIN_COLLECTIONS: BookCollection[] = [
   {
-    id: 'col-devotional-classics',
-    slug: 'devotional-classics',
-    title: 'Devotional Classics',
-    description: 'Timeless meditations cherished across centuries of Christian devotion.',
+    id: 'col-new-to-faith',
+    slug: 'new-to-faith',
+    title: 'New to faith',
+    description: 'Clear, welcoming guides to help you begin or begin again.',
     display_order: 1,
     book_ids: [
+      'classic-pilgrims-progress',
+      'classic-practice-presence',
+      'classic-orthodoxy',
+    ],
+    is_published: true,
+  },
+  {
+    id: 'col-prayer',
+    slug: 'prayer',
+    title: 'Prayer',
+    description: 'Quiet companions for honest conversation and rest with God.',
+    display_order: 2,
+    book_ids: [
+      'classic-practice-presence',
       'classic-confessions',
-      'classic-imitation-of-christ',
       'classic-amharic-psalms-reflection',
     ],
     is_published: true,
   },
   {
-    id: 'col-prayer-stillness',
-    slug: 'prayer-and-stillness',
-    title: 'Prayer & Stillness',
-    description: 'Gentle companions for unhurried morning and evening fellowship.',
-    display_order: 2,
-    book_ids: [
-      'classic-practice-presence',
-      'classic-grace-abounding',
-      'classic-confessions',
-    ],
-    is_published: true,
-  },
-  {
-    id: 'col-stories-foundations',
-    slug: 'stories-and-foundations',
-    title: 'Stories & Foundations',
-    description: 'Allegory, testimony, and clear-eyed joy in historic Christian truth.',
+    id: 'col-classics',
+    slug: 'classics',
+    title: 'Classics',
+    description: 'Enduring Christian works that have steadied believers for centuries.',
     display_order: 3,
     book_ids: [
-      'classic-pilgrims-progress',
-      'classic-orthodoxy',
+      'classic-confessions',
+      'classic-imitation-of-christ',
       'classic-grace-abounding',
+      'classic-pilgrims-progress',
     ],
     is_published: true,
   },

@@ -17,7 +17,8 @@ export default {
         danger: 'var(--status-danger)',
       },
       fontFamily: {
-        serif: ['Georgia', 'Cambria', '"Times New Roman"', 'serif'],
+        sans: ['"Noto Sans"', '"Noto Sans Ethiopic"', 'system-ui', 'sans-serif'],
+        serif: ['"Noto Serif"', '"Noto Serif Ethiopic"', 'Georgia', 'Cambria', 'serif'],
       },
     },
   },

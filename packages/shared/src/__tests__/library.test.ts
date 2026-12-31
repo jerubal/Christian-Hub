@@ -5,6 +5,7 @@ import {
   buildLibrarySearchParams,
   computeBagTotalsByCurrency,
   computeReadingPercent,
+  estimateReadingTimeLabel,
   filterAndSortBooks,
   isStoreEnabled,
   mergeReadingProgress,
@@ -232,5 +233,13 @@ describe('library helpers (SRS Draft 1.0)', () => {
     expect(detail.description).toBe('A classic guide to knowing God personally.');
     expect(detail.subtitle).toBe('Updated Edition');
     expect(detail.excerpts).toHaveLength(1);
+  });
+
+  it('estimates approximate reading time honestly and hides it when unknown (§13.1)', () => {
+    expect(estimateReadingTimeLabel(0)).toBeNull();
+    expect(estimateReadingTimeLabel(-4)).toBeNull();
+    expect(estimateReadingTimeLabel(12)).toBe('about 12 min');
+    expect(estimateReadingTimeLabel(62)).toBe('about 1 hour');
+    expect(estimateReadingTimeLabel(180)).toBe('about 3 hours');
   });
 });

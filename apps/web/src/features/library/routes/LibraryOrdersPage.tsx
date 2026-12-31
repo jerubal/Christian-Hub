@@ -5,6 +5,7 @@ import { formatPrice, type OrderRecord } from '@christian-hub/shared';
 import { useAuth } from '../../../context/AuthContext';
 import { loadMyOrders } from '../../../lib/library-store';
 import { LibraryEmptyShelf, LibrarySkeleton } from '../components/LibraryStates';
+import { ReadingRoomShell } from '../components/ReadingRoomShell';
 import { STORE_ENABLED } from '../data/library-repository';
 
 /**
@@ -23,6 +24,7 @@ export function LibraryOrdersPage() {
   }, [authUser?.id]);
 
   return (
+    <ReadingRoomShell>
     <div className="space-y-5">
       <div>
         <Link to="/library" className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-accent hover:underline">
@@ -79,5 +81,6 @@ export function LibraryOrdersPage() {
         </div>
       )}
     </div>
+    </ReadingRoomShell>
   );
 }

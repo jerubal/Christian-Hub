@@ -33,6 +33,10 @@ import { BUILTIN_COLLECTIONS } from './classic-books';
 /**
  * LIB-STO-06: Phase 1 launches free-first. Set VITE_STORE_ENABLED=true only in Phase 3.
  */
+export const REVIEWS_ENABLED = isStoreEnabled(
+  import.meta.env.VITE_LIBRARY_REVIEWS_ENABLED as string | undefined
+);
+
 export const STORE_ENABLED = isStoreEnabled(
   import.meta.env.VITE_STORE_ENABLED as string | undefined
 );
@@ -42,7 +46,7 @@ const SHELVES_KEY = 'chub-book-shelves';
 const BAG_KEY = 'chub-book-bag';
 const HIGHLIGHTS_KEY = 'chub-book-highlights';
 const REVIEWS_KEY = 'chub-book-reviews';
-const COLLECTIONS_KEY = 'chub-library-collections';
+const COLLECTIONS_KEY = 'chub-library-collections-v2';
 const ADMIN_BOOKS_KEY = 'chub-library-admin-books';
 const AUDIT_KEY = 'chub-library-audit-logs';
 const GROUP_READING_KEY = 'chub-library-group-reading';
@@ -84,7 +88,7 @@ export function listAdminLocalBooks(): BookSummary[] {
 // ----------------------------------------------------------------------------
 const OL_FIELDS =
   'key,title,author_name,cover_i,first_publish_year,number_of_pages_median,edition_count,publisher,isbn,language,ratings_average,ratings_count,ebook_access,public_scan_b,ia,subject,first_sentence';
-const OL_CATALOG_CACHE_KEY = 'chub-ol-catalog-v1';
+const OL_CATALOG_CACHE_KEY = 'chub-ol-catalog-v2';
 const OL_BOOK_STORE_KEY = 'chub-ol-book-store-v1';
 const OL_CATALOG_TTL_MS = 30 * 60_000;
 
@@ -97,26 +101,26 @@ export const OPEN_LIBRARY_SHELVES: ReadonlyArray<{
   category: string;
 }> = [
   {
-    id: 'ol-shelf-devotion',
-    slug: 'open-library-devotion',
-    title: 'Christian Devotion & Prayer',
-    description: 'Live catalog metadata from Open Library across classic and modern devotional works.',
-    query: 'christian devotion prayer',
-    category: 'Devotional',
+    id: 'ol-shelf-marriage',
+    slug: 'marriage-and-family',
+    title: 'Marriage and family',
+    description: 'Encouraging reads on love, parenting, and faithful homes.',
+    query: 'christian marriage family',
+    category: 'Family',
   },
   {
-    id: 'ol-shelf-theology',
-    slug: 'open-library-theology',
-    title: 'Classic Christian Theology',
-    description: 'Foundational writings on grace, Scripture, and the Christian faith.',
-    query: 'christian theology classic',
-    category: 'Theology',
+    id: 'ol-shelf-prayer',
+    slug: 'prayer-open-library',
+    title: 'More on prayer',
+    description: 'Timeless and modern books on prayer from Open Library.',
+    query: 'christian prayer',
+    category: 'Prayer',
   },
   {
     id: 'ol-shelf-bible',
-    slug: 'open-library-bible-study',
-    title: 'Bible Study & Commentary',
-    description: 'Study guides, Psalms reflections, and Scripture commentaries.',
+    slug: 'bible-study-open-library',
+    title: 'Bible study',
+    description: 'Study guides, Psalms reflections, and Scripture companions.',
     query: 'bible commentary psalms',
     category: 'Bible Study',
   },
@@ -310,6 +314,30 @@ export function saveAdminBook(
   });
   emitChange();
   return next;
+}
+
+// ----------------------------------------------------------------------------
+// Recent Library Searches (§14.4)
+// ----------------------------------------------------------------------------
+const RECENT_SEARCHES_KEY = 'chub-library-recent-searches';
+
+export function getLibraryRecentSearches(): string[] {
+  return readJson<string[]>(RECENT_SEARCHES_KEY, []).filter((s) => typeof s === 'string');
+}
+
+export function pushLibraryRecentSearch(term: string): string[] {
+  const clean = term.trim();
+  if (clean.length < 2) return getLibraryRecentSearches();
+  const next = [
+    clean,
+    ...getLibraryRecentSearches().filter((t) => t.toLowerCase() !== clean.toLowerCase()),
+  ].slice(0, 8);
+  writeJson(RECENT_SEARCHES_KEY, next);
+  return next;
+}
+
+export function clearLibraryRecentSearches(): void {
+  writeJson(RECENT_SEARCHES_KEY, []);
 }
 
 export function listBookAuditLogs(): BookAuditEntry[] {
